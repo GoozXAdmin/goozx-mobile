@@ -1,18 +1,7 @@
 import { Stack } from "expo-router";
+import { useTheme } from "@/lib/theme";
 
 export default function AuthLayout() {
-  return (
-    <Stack
-      screenOptions={{
-        headerShown: false,
-        contentStyle: { backgroundColor: "#ffffff" },
-        animation: "slide_from_right",
-      }}
-    >
-      <Stack.Screen name="login" />
-      <Stack.Screen name="otp" />
-      <Stack.Screen name="password" />
-      <Stack.Screen name="register" />
-    </Stack>
-  );
+  const { c } = useTheme();
+  return <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg } }} />;
 }

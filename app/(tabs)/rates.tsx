@@ -1,113 +1,135 @@
-import { useEffect, useState, useCallback } from "react";
-import {
-  View,
-  Text,
-  ScrollView,
-  RefreshControl,
-  ActivityIndicator,
-} from "react-native";
+import { useEffect, useMemo, useState } from "react";
+import { ActivityIndicator, RefreshControl, TextInput, View } from "react-native";
+import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { api, type BankRate, type FxQuote } from "@/lib/api-client";
+import { AText, Button, Card, Gap, Screen, money } from "@/components/ui";
+import { useTheme } from "@/lib/theme";
+import { useT } from "@/lib/i18n";
+import { loadBankRates, useRates, type BankRate } from "@/lib/data";
+import { BankLogo } from "@/components/bank-logo";
 
-export default function RatesScreen() {
-  const [quote, setQuote] = useState<FxQuote | null>(null);
-  const [bankRates, setBankRates] = useState<BankRate[]>([]);
-  const [loading, setLoading] = useState(true);
+export default function Rates() {
+  const { c } = useTheme();
+  const { t } = useT();
+  const rates = useRates();
+  const [banks, setBanks] = useState<BankRate[] | null>(null);
+  const [q, setQ] = useState("");
   const [refreshing, setRefreshing] = useState(false);
 
-  const fetchRates = useCallback(async () => {
-    try {
-      const [q, banks] = await Promise.allSettled([
-        api.rates.getQuote("USD", "ETB"),
-        api.rates.getCurrent(),
-      ]);
-      if (q.status === "fulfilled") setQuote(q.value);
-      if (banks.status === "fulfilled") setBankRates(Array.isArray(banks.value) ? banks.value : []);
-    } catch {}
-    setLoading(false);
+  useEffect(() => {
+    loadBankRates().then(setBanks);
   }, []);
 
-  useEffect(() => { fetchRates(); }, [fetchRates]);
-
-  const onRefresh = async () => {
+  const refresh = async () => {
     setRefreshing(true);
-    await fetchRates();
+    await rates.reload();
+    setBanks(await loadBankRates());
     setRefreshing(false);
   };
 
-  if (loading) {
-    return (
-      <View style={{ flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: "#F9FAFB" }}>
-        <ActivityIndicator size="large" color="#7C3AED" />
-      </View>
-    );
-  }
+  const list = useMemo(() => (banks ?? []).filter((b) => b.name.toLowerCase().includes(q.trim().toLowerCase())), [banks, q]);
+  const best = list[0]?.usdToEtb;
 
   return (
-    <ScrollView
-      style={{ flex: 1, backgroundColor: "#F9FAFB" }}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#7C3AED" />}
-    >
-      <View style={{ paddingTop: 60, paddingHorizontal: 24, paddingBottom: 32 }}>
-        <Text style={{ fontSize: 24, fontWeight: "800", color: "#111827" }}>Exchange Rates</Text>
-        <Text style={{ fontSize: 14, color: "#6B7280", marginTop: 4 }}>Live USD → ETB rates</Text>
+    <Screen refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={c.purple} />}>
+      <Gap h={8} />
+      <AText variant="title">{t("ratesPageTitle")}</AText>
+      <AText variant="small" color={c.sub} style={{ marginTop: 4 }}>
+        {t("ratesPageSubtitle")}
+      </AText>
+      <Gap h={16} />
+      <Card soft>
+        <AText variant="label" color={c.mode === "dark" ? c.purpleDeep : c.purpleDeep}>
+          {rates.live ? t("dashboardLiveRatesCbe") : t("appReferenceRate")}
+        </AText>
+        <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8, marginTop: 8 }}>
+          <AText variant="bodyStrong" color={c.sub}>
+            $1 =
+          </AText>
+          <AText variant="money">{rates.loading ? "—" : money(rates.usdToEtb, 4)}</AText>
+          <AText variant="bodyStrong" color={c.pinkText}>
+            ETB
+          </AText>
+        </View>
+        <AText variant="caption" color={c.muted} style={{ marginTop: 6 }}>
+          {t("ratesIndicativeNote").replace(/\s+[—–]\s+/g, ". ")}
+        </AText>
+        {rates.live && rates.updated ? (
+          <AText variant="caption" color={c.muted} style={{ marginTop: 2 }}>
+            {t("appUpdatedAt", {
+              time: new Date(rates.updated).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }),
+            })}
+          </AText>
+        ) : null}
+      </Card>
+      <Gap h={20} />
+      <AText variant="h2">{t("ratesBankRateComparison")}</AText>
+      <Gap h={10} />
+      <View
+        style={{
+          height: 48,
+          borderRadius: 12,
+          borderWidth: 1,
+          borderColor: c.line,
+          backgroundColor: c.card,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 10,
+          paddingHorizontal: 14,
+        }}
+      >
+        <Ionicons name="search" size={18} color={c.muted} />
+        <TextInput
+          value={q}
+          onChangeText={setQ}
+          placeholder={t("ratesSearchPlaceholder")}
+          placeholderTextColor={c.faint}
+          accessibilityLabel={t("ratesSearchPlaceholder")}
+          style={{ flex: 1, color: c.ink, fontSize: 15, fontFamily: "Geist_500Medium" }}
+        />
       </View>
-
-      {/* Main Rate Card */}
-      {quote && (
-        <View style={{ marginHorizontal: 24, backgroundColor: "#7C3AED", borderRadius: 20, padding: 24, marginBottom: 24 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 12 }}>
-            <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.2)", justifyContent: "center", alignItems: "center" }}>
-              <Text style={{ fontSize: 18 }}>🇺🇸</Text>
-            </View>
-            <Ionicons name="arrow-forward" size={18} color="#DDD6FE" />
-            <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.2)", justifyContent: "center", alignItems: "center" }}>
-              <Text style={{ fontSize: 18 }}>🇪🇹</Text>
-            </View>
-          </View>
-          <Text style={{ fontSize: 36, fontWeight: "800", color: "#fff" }}>
-            {quote.rate?.toFixed(2) || "—"} <Text style={{ fontSize: 16, fontWeight: "600" }}>ETB</Text>
-          </Text>
-          <Text style={{ fontSize: 13, color: "#DDD6FE", marginTop: 4 }}>
-            1 USD = {quote.rate?.toFixed(4)} ETB
-          </Text>
-          {quote.provider && (
-            <Text style={{ fontSize: 11, color: "#C4B5FD", marginTop: 8 }}>Provider: {quote.provider}</Text>
-          )}
+      <Gap h={12} />
+      {banks === null ? (
+        <ActivityIndicator color={c.purple} style={{ marginTop: 20 }} />
+      ) : list.length === 0 ? (
+        <Card>
+          <AText variant="small" color={c.muted} align="center">
+            {banks.length === 0 ? t("ratesUnavailable") : t("ratesNoBanksMatch")}
+          </AText>
+        </Card>
+      ) : (
+        <View style={{ backgroundColor: c.card, borderRadius: 16, borderWidth: 1, borderColor: c.line, paddingHorizontal: 14 }}>
+          {list.map((b, i) => {
+            return (
+              <View
+                key={b.code}
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 12,
+                  paddingVertical: 12,
+                  borderBottomWidth: i === list.length - 1 ? 0 : 1,
+                  borderBottomColor: c.lineSoft,
+                }}
+              >
+                <BankLogo code={b.code} name={b.name} size={42} />
+                <View style={{ flex: 1 }}>
+                  <AText variant="bodyStrong" style={{ fontSize: 15 }} numberOfLines={1}>
+                    {b.name}
+                  </AText>
+                  <AText variant="caption" color={c.muted}>
+                    {t("ratesBuyingRate")}
+                    {b.usdToEtb === best ? ` · ${t("sendBestRate")}` : ""}
+                  </AText>
+                </View>
+                <AText variant="bodyStrong">{money(b.usdToEtb, 2)}</AText>
+              </View>
+            );
+          })}
         </View>
       )}
-
-      {/* Bank Rates */}
-      <View style={{ paddingHorizontal: 24, marginBottom: 32 }}>
-        <Text style={{ fontSize: 16, fontWeight: "700", color: "#111827", marginBottom: 12 }}>Bank Rates</Text>
-
-        {bankRates.length === 0 ? (
-          <View style={{ backgroundColor: "#fff", borderRadius: 16, padding: 32, alignItems: "center" }}>
-            <Ionicons name="business-outline" size={40} color="#D1D5DB" />
-            <Text style={{ fontSize: 14, color: "#9CA3AF", marginTop: 12 }}>No bank rates available</Text>
-          </View>
-        ) : (
-          <View style={{ gap: 10 }}>
-            {bankRates.map((bank, i) => (
-              <View key={bank.bankCode || i} style={{ backgroundColor: "#fff", borderRadius: 14, padding: 16, flexDirection: "row", alignItems: "center" }}>
-                <View style={{ width: 42, height: 42, borderRadius: 12, backgroundColor: "#F5F3FF", justifyContent: "center", alignItems: "center", marginRight: 12 }}>
-                  <Ionicons name="business" size={20} color="#7C3AED" />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={{ fontSize: 14, fontWeight: "600", color: "#111827" }}>{bank.bankName || bank.bankCode}</Text>
-                  <Text style={{ fontSize: 11, color: "#9CA3AF", marginTop: 2 }}>
-                    Updated: {bank.lastUpdated ? new Date(bank.lastUpdated).toLocaleDateString() : "—"}
-                  </Text>
-                </View>
-                <View style={{ alignItems: "flex-end" }}>
-                  <Text style={{ fontSize: 15, fontWeight: "700", color: "#111827" }}>{bank.sellRate?.toFixed(2)}</Text>
-                  <Text style={{ fontSize: 10, color: "#6B7280", marginTop: 2 }}>Buy: {bank.buyRate?.toFixed(2)}</Text>
-                </View>
-              </View>
-            ))}
-          </View>
-        )}
-      </View>
-    </ScrollView>
+      <Gap h={18} />
+      <Button title={t("ratesSendWithRate")} iconRight="arrow-forward" onPress={() => router.push("/send")} />
+    </Screen>
   );
 }
