@@ -24,6 +24,12 @@ export function bankLogo(code?: string, logoPath?: string): ImageSourcePropType 
   return null;
 }
 
+/** The logo code for a bank given only its name (e.g. "Dashen Bank" -> "dashen"), or undefined. */
+export function bankCodeFromName(name: string): string | undefined {
+  const words = name.toLowerCase().split(/[^a-z]+/);
+  return Object.keys(LOGOS).find((code) => words.includes(code));
+}
+
 export function monogram(name: string) {
   const words = name
     .replace(/[^A-Za-z ]/g, " ")

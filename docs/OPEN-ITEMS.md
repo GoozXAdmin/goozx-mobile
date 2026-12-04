@@ -34,8 +34,9 @@ Items to resolve before the first store release, mostly on the backend side.
 
 ## Transaction history
 
-- Activity and Home show only the transfers the signed in account made on this phone, so a new account starts empty.
-- The backend has `GET /transactions/user/:userId`, which returns only the signed in customer's own transfers. Connecting Activity to it is part of integration; its response fields need checking against a real server.
+- Activity and Home load the account's transfers from `GET /transactions/remittance/mine` (the same request the website uses) and keep the last list on the phone. A transfer sent from this phone shows at once, before the server lists it.
+- If the server can't be reached, Activity shows the saved list with a message. Demo mode has no server history and shows the transfers made on this phone.
+- The server lists a transfer only when it was recorded with the customer's sign in. Transfers that were started but never paid are not recorded that way from the app.
 - Receipts, saved recipients, unfinished transfer details and the biometric setting are stored on the phone for one account. When a different account signs in, the previous account's data is removed.
 
 ## Push notifications

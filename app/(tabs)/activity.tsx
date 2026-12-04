@@ -2,26 +2,35 @@ import { useCallback, useMemo, useState } from "react";
 import { RefreshControl, TextInput, View } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { AText, Card, Gap, Screen, Segmented } from "@/components/ui";
+import { AText, Banner, Card, Gap, Screen, Segmented } from "@/components/ui";
 import { TxRow } from "@/components/tx-row";
 import { useTheme } from "@/lib/theme";
 import { useT } from "@/lib/i18n";
-import { getTransactions, statusInfo, type Tx } from "@/lib/data";
+import { getTransactions, refreshTransactions, statusInfo, type Tx } from "@/lib/data";
 
 type Filter = "all" | "delivered" | "other";
 
 export default function Activity() {
   const { c } = useTheme();
   const { t } = useT();
-  const [txs, setTxs] = useState<Tx[]>([]);
+  const [txs, setTxs] = useState<Tx[]>(() => getTransactions());
+  const [offline, setOffline] = useState(false);
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [refreshing, setRefreshing] = useState(false);
 
+  const load = useCallback(async () => {
+    const { txs: latest, failed } = await refreshTransactions();
+    setTxs(latest);
+    setOffline(failed);
+  }, []);
+
+  // Show the saved list at once, then update it from the server.
   useFocusEffect(
     useCallback(() => {
       setTxs(getTransactions());
-    }, [])
+      load();
+    }, [load])
   );
 
   const list = useMemo(
@@ -46,10 +55,10 @@ export default function Activity() {
       refreshControl={
         <RefreshControl
           refreshing={refreshing}
-          onRefresh={() => {
+          onRefresh={async () => {
             setRefreshing(true);
-            setTxs(getTransactions());
-            setTimeout(() => setRefreshing(false), 400);
+            await load();
+            setRefreshing(false);
           }}
           tintColor={c.purple}
         />
@@ -92,6 +101,7 @@ export default function Activity() {
         ]}
       />
       <Gap h={8} />
+      {offline ? <Banner tone="danger" text={t("appActivityOffline")} /> : null}
       {list.length === 0 ? (
         <Card style={{ marginTop: 8 }}>
           <AText variant="small" color={c.muted} align="center">

@@ -7,7 +7,7 @@ import { AText, Avatar, Banner, Button, Card, Gap, IconButton, Logo, Screen, mon
 import { useTheme } from "@/lib/theme";
 import { useT, type TKey } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth-context";
-import { getTransactions, useRates, type Tx } from "@/lib/data";
+import { getTransactions, refreshTransactions, useRates, type Tx } from "@/lib/data";
 import { apiClient } from "@/lib/web/api-client";
 import { TxRow } from "@/components/tx-row";
 import { fetchLiveKyc, isCachedApproved, withKycStatus } from "@/lib/kyc-status";
@@ -41,6 +41,7 @@ export default function Home() {
     useCallback(() => {
       syncKyc();
       setTxs(getTransactions());
+      refreshTransactions().then(({ txs: latest }) => setTxs(latest));
       apiClient.notifications
         .list({ limit: 20 }, session?.token)
         .then((r) => setUnread(r.unreadCount > 0))
@@ -50,8 +51,8 @@ export default function Home() {
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await Promise.all([rates.reload(), syncKyc()]);
-    setTxs(getTransactions());
+    const [, , history] = await Promise.all([rates.reload(), syncKyc(), refreshTransactions()]);
+    setTxs(history.txs);
     setRefreshing(false);
   };
 

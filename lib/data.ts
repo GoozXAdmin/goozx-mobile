@@ -1,7 +1,10 @@
 /** Read-only data for home, activity and rates, from the same sources the website uses. */
 import { useCallback, useEffect, useState } from "react";
 import { currentExchangeRate, fetchAllExchangeRates, getBankExchangeRates, lastCBEResponse } from "./web/exchange-rates";
+import { fetchMyTransactions, type RemittanceTransaction } from "./web/transactions";
+import { DEMO_MODE } from "./platform/demo-mode";
 import type { Receipt } from "./send-flow";
+import { bankCodeFromName } from "./banks";
 
 /* ── Transactions ───────────────────────────────────────────────────────── */
 
@@ -60,13 +63,62 @@ function localReceipts(): Tx[] {
   return out;
 }
 
+// The account's last history from the server. The "remittance_" prefix means it is removed when a
+// different account signs in (see lib/auth-context.tsx).
+const HISTORY_KEY = "remittance_history";
+
+function fromServer(r: RemittanceTransaction): Tx {
+  return {
+    // The reference is the transfer id used during sending, so it matches this phone's receipts.
+    id: r.referenceNumber || r.id,
+    recipient: r.recipient,
+    bank: r.bank,
+    bankCode: bankCodeFromName(r.bank),
+    amount: r.amount,
+    etbAmount: r.etbAmount,
+    fee: r.fee,
+    exchangeRate: r.exchangeRate,
+    status: r.status,
+    date: r.createdAt || r.date,
+    referenceNumber: r.referenceNumber,
+    paymentMethod: r.paymentMethod,
+  };
+}
+
+function savedHistory(): Tx[] {
+  try {
+    const saved = JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]");
+    return Array.isArray(saved) ? saved : [];
+  } catch {
+    return [];
+  }
+}
+
 /**
- * Transfers made by the signed in account on this phone, newest first.
- * The website's sample transaction list is not used, so a new account starts empty.
- * The server's history (GET /transactions/user/:userId) is connected during integration.
+ * The account's transfers, newest first: the last history from the server plus any transfer sent
+ * from this phone that the server doesn't list yet. Available at once, without a network call.
  */
 export function getTransactions(): Tx[] {
-  return localReceipts().sort((a, b) => b.date.localeCompare(a.date));
+  const server = savedHistory();
+  const known = new Set(server.map((tx) => tx.id));
+  const pending = localReceipts().filter((tx) => !known.has(tx.id));
+  return [...server, ...pending].sort((a, b) => b.date.localeCompare(a.date));
+}
+
+/**
+ * Loads the account's history from the server (GET /transactions/remittance/mine) and saves it.
+ * Returns the merged list, and failed: true when the server couldn't be reached (the saved list is
+ * returned then). Demo mode has no server history, so it keeps the transfers saved on this phone.
+ */
+export async function refreshTransactions(): Promise<{ txs: Tx[]; failed: boolean }> {
+  if (DEMO_MODE) return { txs: getTransactions(), failed: false };
+  try {
+    const rows = await fetchMyTransactions();
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(rows.map(fromServer)));
+    return { txs: getTransactions(), failed: false };
+  } catch {
+    return { txs: getTransactions(), failed: true };
+  }
 }
 
 export function getTransaction(id: string): Tx | undefined {
