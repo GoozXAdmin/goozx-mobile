@@ -27,6 +27,8 @@ npm run check      # typecheck + lint, must pass with no errors or warnings
 
 These folders hold the API client, validation, fees and rates, bill pay setup and translations. Keep server calls and business rules here rather than in screens. Browser style features these files rely on (storage, settings, relative API addresses) are provided by `lib/platform/setup.ts`.
 
+In `lib/web/api-client.ts` and `lib/web/exchange-rates.ts`, built in sample answers run only when `ENABLE_SAMPLE_FALLBACK` is on (`EXPO_PUBLIC_ENABLE_SAMPLE_DATA=true`). Any new sample answer must be behind the same check.
+
 ## Adding a screen
 
 1. Add a file under `app/`; its path is its route.

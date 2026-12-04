@@ -22,13 +22,16 @@ export default function ChooseBank() {
   const [q, setQ] = useState("");
   const [picked, setPicked] = useState<string | null>(getSelectedBank()?.code ?? null);
 
-  useOnMount(() => {
+  const load = () => {
+    setBanks(null);
+    setError(undefined);
     loadBanks().then(({ banks: b, error: e }) => {
       setBanks(b);
       setError(e);
       if (!picked && b.length) setPicked(b.find((x) => x.type === "bank")?.code ?? b[0].code);
     });
-  });
+  };
+  useOnMount(load);
 
   const all = useMemo(() => banks ?? [], [banks]);
   // "Best rate" and "Top gift" tags go to the banks with the highest values.
@@ -113,9 +116,13 @@ export default function ChooseBank() {
         ]}
       />
       <Gap h={12} />
-      {error && !all.length ? <Banner tone="danger" text={t("sendBackendUnavailable")} /> : null}
       {banks === null ? (
         <ActivityIndicator color={c.purple} style={{ marginTop: 24 }} />
+      ) : error && !all.length ? (
+        <View style={{ gap: 12 }}>
+          <Banner tone="danger" text={t("appBanksUnavailable")} />
+          <Button title={t("appTryAgain")} variant="secondary" icon="refresh" onPress={load} />
+        </View>
       ) : list.length === 0 ? (
         <View style={{ alignItems: "center", paddingVertical: 32, gap: 6 }}>
           <Ionicons name="search" size={26} color={c.faint} />

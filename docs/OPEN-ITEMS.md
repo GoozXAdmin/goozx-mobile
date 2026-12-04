@@ -52,6 +52,7 @@ Items to resolve before the first store release, mostly on the backend side.
 - `lib/platform/demo-mode.ts` answers API calls with sample data when `EXPO_PUBLIC_DEMO_MODE=true` (Expo Go testing and browser previews). It is off in `eas.json` builds. A "Demo" label shows on the welcome screen when it is on.
 - Demo mode knows three recipient accounts: `1000234567890` (Tigist Alemu), `1000112233445` (Dawit Bekele), `0911234567` (Hanna Girma).
 - Verification is approved automatically about 20 seconds after submitting, and the Under review screen says so. With the real server, the compliance team approves it and sending stays locked until then.
+- Sample answers (bank list, fees, rates, payments, verification codes) are used only when `EXPO_PUBLIC_ENABLE_SAMPLE_DATA=true`. Every `eas.json` build sets it to `false`: if the server can't be reached or doesn't have a route, the app shows an error, and the amount step needs the server's quote before it continues.
 
 ## Expo Go
 

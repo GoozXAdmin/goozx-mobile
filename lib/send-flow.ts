@@ -11,6 +11,8 @@ import { validateRecipientIdentifier } from "./web/recipient-validation";
 import { getSavedRecipients, saveRecipient, type SavedRecipient } from "./web/saved-recipients";
 
 export const FALLBACK_USD_TO_ETB = 146.5986;
+/** Demo and preview builds: built-in sample answers may stand in for the server. Off in real builds. */
+const SAMPLE_DATA_MODE = process.env.EXPO_PUBLIC_ENABLE_SAMPLE_DATA === "true";
 export type { PaymentMethod };
 
 export function toSafeNumber(value: unknown, fallback = 0) {
@@ -89,10 +91,14 @@ export function fallbackBreakdown(bank: Bank, amount: number): Breakdown {
   };
 }
 
-export async function liveBreakdown(bank: Bank, amount: number): Promise<Breakdown> {
+/**
+ * The server's quote for this amount. Returns null when the server can't give one, so a transfer is
+ * never priced with the local estimate (sample data mode keeps the estimate instead).
+ */
+export async function liveBreakdown(bank: Bank, amount: number): Promise<Breakdown | null> {
   const base = fallbackBreakdown(bank, amount);
   const res = await apiClient.sendMoney.calculateFees(undefined, base.amount, "USD", bank.code);
-  if (!res.success || !res.data) return base;
+  if (!res.success || !res.data) return SAMPLE_DATA_MODE ? base : null;
   const live = res.data as Record<string, unknown>;
   return {
     ...base,
@@ -160,8 +166,6 @@ export type ValidatedRecipient = {
   mastercardEnabled: boolean;
   [k: string]: any;
 };
-
-const SAMPLE_DATA_MODE = process.env.EXPO_PUBLIC_ENABLE_SAMPLE_DATA === "true";
 
 /** Asks the server directly and never invents a result. A network failure is an error, not a pass. */
 async function validateRecipientStrict(payload: {

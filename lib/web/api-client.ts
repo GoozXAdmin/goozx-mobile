@@ -161,8 +161,11 @@ const BACKEND_COOLDOWN_MS = 15000;
 let backendCooldownUntil = 0;
 const ENABLE_NON_FX_BACKEND =
   process.env.NEXT_PUBLIC_ENABLE_NON_FX_BACKEND !== "false";
-const ENABLE_AUTH_MOCK_FALLBACK =
-  process.env.NEXT_PUBLIC_ENABLE_AUTH_MOCK_FALLBACK !== "false";
+// Built-in sample answers stand in for the server only when this is switched on (demo and preview builds).
+// Otherwise a missing or unreachable server is reported as an error, never as a pretend success.
+const ENABLE_SAMPLE_FALLBACK = process.env.NEXT_PUBLIC_ENABLE_SAMPLE_FALLBACK === "true";
+const SERVER_UNREACHABLE_MESSAGE =
+  "We couldn't reach airX right now. Please check your connection and try again in a few seconds.";
 const DEFAULT_OTP_CODE = "000000";
 const AIRX_WALLET_PUSH_PREFIX = "wallet_push_";
 
@@ -302,7 +305,7 @@ async function requestBackend<T>(
   }
 
   if (Date.now() < backendCooldownUntil) {
-    return createErrorResponse("BACKEND_COOLDOWN", "Backend is currently in cooldown due to repeated failures");
+    return createErrorResponse("BACKEND_COOLDOWN", SERVER_UNREACHABLE_MESSAGE);
   }
 
   const endpoint = path.startsWith("/") ? path : `/${path}`;
@@ -341,14 +344,14 @@ async function requestBackend<T>(
 
       return createErrorResponse<T>(
         `HTTP_${response.status}`,
-        extractBackendErrorMessage(payload, response.statusText || "Backend request failed"),
+        extractBackendErrorMessage(payload, response.statusText || "Something went wrong. Please try again."),
         payload
       );
     }
 
     const payload = (await response.json()) as unknown;
     if (!isRecord(payload)) {
-      return createErrorResponse<T>("INVALID_RESPONSE", "Backend returned an invalid JSON response");
+      return createErrorResponse<T>("INVALID_RESPONSE", "Something went wrong. Please try again.");
     }
 
     const normalizedApiResponse = normalizeApiResponse<T>(payload);
@@ -364,10 +367,9 @@ async function requestBackend<T>(
 
     backendCooldownUntil = 0;
     return createResponse(payload as T);
-  } catch (error: any) {
+  } catch {
     backendCooldownUntil = Date.now() + BACKEND_COOLDOWN_MS;
-    const message = error?.name === "AbortError" ? "Backend request timed out" : "Failed to connect to the backend service";
-    return createErrorResponse<T>("BACKEND_UNAVAILABLE", message);
+    return createErrorResponse<T>("BACKEND_UNAVAILABLE", SERVER_UNREACHABLE_MESSAGE);
   } finally {
     clearTimeout(timeoutId);
   }
@@ -378,7 +380,7 @@ async function requestBackendBlob(
   token?: string
 ): Promise<ApiResponse<Blob>> {
   if (!ENABLE_NON_FX_BACKEND || Date.now() < backendCooldownUntil) {
-    return createErrorResponse("BACKEND_UNAVAILABLE", "Document service is unavailable");
+    return createErrorResponse("BACKEND_UNAVAILABLE", SERVER_UNREACHABLE_MESSAGE);
   }
 
   const endpoint = path.startsWith("/") ? path : `/${path}`;
@@ -405,10 +407,9 @@ async function requestBackendBlob(
 
     backendCooldownUntil = 0;
     return createResponse(await response.blob());
-  } catch (error: any) {
+  } catch {
     backendCooldownUntil = Date.now() + BACKEND_COOLDOWN_MS;
-    const message = error?.name === "AbortError" ? "Document request timed out" : "Failed to connect to the document service";
-    return createErrorResponse<Blob>("BACKEND_UNAVAILABLE", message);
+    return createErrorResponse<Blob>("BACKEND_UNAVAILABLE", SERVER_UNREACHABLE_MESSAGE);
   } finally {
     clearTimeout(timeoutId);
   }
@@ -428,6 +429,16 @@ function shouldUseBackendResponse<T>(
   if (response.error?.code === "BACKEND_UNAVAILABLE" || response.error?.code === "HTTP_429") return false;
 
   return true;
+}
+
+/**
+ * The answer to give when sample answers are switched off: the server's own error, or a plain
+ * "couldn't reach airX" when the server was unreachable, missing the route, or sent nothing usable.
+ */
+function serverOnlyResponse(response: ApiResponse<any> | null): ApiResponse<any> {
+  const unreachable = !response || response.error?.code === "BACKEND_UNAVAILABLE" || response.error?.code === "HTTP_404";
+  if (response && !response.success && !unreachable) return response;
+  return createErrorResponse("BACKEND_UNAVAILABLE", SERVER_UNREACHABLE_MESSAGE);
 }
 
 function hasAuthResponseShape(data: unknown): data is AuthResponse {
@@ -685,6 +696,7 @@ export const apiClient = {
         return backendResponse;
       }
 
+      if (!ENABLE_SAMPLE_FALLBACK) return serverOnlyResponse(backendResponse);
       await delay(1200);
       const googleUser: any = {
         id: "google_123",
@@ -713,6 +725,7 @@ export const apiClient = {
         return backendResponse;
       }
 
+      if (!ENABLE_SAMPLE_FALLBACK) return serverOnlyResponse(backendResponse);
       await delay(400);
       const code = generateOtpCode();
       const otpMap = getOTPStorage();
@@ -735,6 +748,7 @@ export const apiClient = {
         return backendResponse;
       }
 
+      if (!ENABLE_SAMPLE_FALLBACK) return serverOnlyResponse(backendResponse);
       await delay(300);
       const otpMap = getOTPStorage();
       const stored = otpMap.get(data.email);
@@ -762,6 +776,7 @@ export const apiClient = {
         return backendResponse;
       }
 
+      if (!ENABLE_SAMPLE_FALLBACK) return serverOnlyResponse(backendResponse);
       await delay(300);
 
       const otpMap = getOTPStorage();
@@ -789,6 +804,7 @@ export const apiClient = {
         return backendResponse;
       }
 
+      if (!ENABLE_SAMPLE_FALLBACK) return serverOnlyResponse(backendResponse);
       await delay(400);
       const sessionToken = `session_${generateId()}`;
       const otpCode = generateOtpCode();
@@ -827,6 +843,7 @@ export const apiClient = {
         }
       }
 
+      if (!ENABLE_SAMPLE_FALLBACK) return serverOnlyResponse(backendResponse);
       const code = generateOtpCode();
       const otpMap = getOTPStorage();
       otpMap.set(email, { code, expiresAt: Date.now() + 10 * 60 * 1000 });
@@ -860,6 +877,7 @@ export const apiClient = {
         }
       }
 
+      if (!ENABLE_SAMPLE_FALLBACK) return serverOnlyResponse(backendResponse);
       const otpMap = getOTPStorage();
       const stored = otpMap.get(email);
       if (!stored || stored.expiresAt < Date.now()) {
@@ -894,6 +912,7 @@ export const apiClient = {
         }
       }
 
+      if (!ENABLE_SAMPLE_FALLBACK) return serverOnlyResponse(backendResponse);
       const code = generateOtpCode();
       const otpMap = getOTPStorage();
       otpMap.set(email, { code, expiresAt: Date.now() + 10 * 60 * 1000 });
@@ -1243,6 +1262,7 @@ export const apiClient = {
         }>;
       }
 
+      if (!ENABLE_SAMPLE_FALLBACK) return serverOnlyResponse(backendResponse);
       await delay(220);
       const normalizedPhone = normalizePhoneByCountry(phone, walletCountry);
       if (!normalizedPhone) {
@@ -1272,6 +1292,7 @@ export const apiClient = {
         return backendResponse;
       }
 
+      if (!ENABLE_SAMPLE_FALLBACK) return serverOnlyResponse(backendResponse);
       await delay(300);
       const { ETHIOPIAN_BANKS } = await import("./mock-data");
       try {
@@ -1332,6 +1353,7 @@ export const apiClient = {
         }
       }
 
+      if (!ENABLE_SAMPLE_FALLBACK) return serverOnlyResponse(backendResponse);
       await delay(1800);
       const { ETHIOPIAN_BANKS, ETHIOPIAN_WALLETS, MOCK_RECEIVER_BANK_ACCOUNTS } = await import("./mock-data");
       const normalizedCode = (data.bankCode || "").toLowerCase();
@@ -1390,6 +1412,9 @@ export const apiClient = {
           }
 
           if (exchangeRate === null) {
+            if (!ENABLE_SAMPLE_FALLBACK) {
+              return createErrorResponse("FX_RATE_UNAVAILABLE", "Live exchange rate is currently unavailable");
+            }
             exchangeRate = currentExchangeRate.usdToEtb || 0;
           }
 
@@ -1423,6 +1448,7 @@ export const apiClient = {
         return backendResponse;
       }
 
+      if (!ENABLE_SAMPLE_FALLBACK) return serverOnlyResponse(backendResponse);
       await delay(200);
       const { ETHIOPIAN_BANKS } = await import("./mock-data");
       const bank = ETHIOPIAN_BANKS.find(b => b.code === bankCode);
@@ -1503,6 +1529,7 @@ export const apiClient = {
         return backendResponse;
       }
 
+      if (!ENABLE_SAMPLE_FALLBACK) return serverOnlyResponse(backendResponse);
       await delay(600);
       const paymentMethod = normalizePaymentMethod(data.paymentMethod);
       const transactionId = generateId();
@@ -1576,6 +1603,7 @@ export const apiClient = {
         return backendResponse;
       }
 
+      if (!ENABLE_SAMPLE_FALLBACK) return serverOnlyResponse(backendResponse);
       await delay(600);
       const otpMap = getOTPStorage();
       const stored = otpMap.get(`txn_${transactionId}`);
@@ -1654,6 +1682,7 @@ export const apiClient = {
         return backendResponse;
       }
 
+      if (!ENABLE_SAMPLE_FALLBACK) return serverOnlyResponse(backendResponse);
       await delay(300);
 
       const txIndex = getStorage().transactions.findIndex((t) => t.id === transactionId);
@@ -1709,6 +1738,7 @@ export const apiClient = {
         }
       }
 
+      if (!ENABLE_SAMPLE_FALLBACK) return serverOnlyResponse(backendResponse);
       await delay(2500);
       const txIndex = getStorage().transactions.findIndex(t => t.id === transactionId);
       if (txIndex === -1) {
@@ -1776,6 +1806,7 @@ export const apiClient = {
         }
       }
 
+      if (!ENABLE_SAMPLE_FALLBACK) return serverOnlyResponse(backendResponse);
       await delay(2000);
 
       // ABA routing number checksum validation
@@ -1835,6 +1866,7 @@ export const apiClient = {
         return backendResponse;
       }
 
+      if (!ENABLE_SAMPLE_FALLBACK) return serverOnlyResponse(backendResponse);
       await delay(200);
       const tx = getStorage().transactions.find((t) => t.id === transactionId);
       if (!tx) {
@@ -1871,6 +1903,7 @@ export const apiClient = {
         return backendResponse as ApiResponse<{ message: string; code: string; recipient: string }>;
       }
 
+      if (!ENABLE_SAMPLE_FALLBACK) return serverOnlyResponse(backendResponse);
       await delay(300);
       const txIndex = getStorage().transactions.findIndex((t) => t.id === transactionId);
       if (txIndex === -1) {
@@ -1960,6 +1993,7 @@ export const apiClient = {
         return backendResponse;
       }
 
+      if (!ENABLE_SAMPLE_FALLBACK) return serverOnlyResponse(backendResponse);
       await delay(900);
       const txIndex = getStorage().transactions.findIndex((t) => t.id === transactionId);
       if (txIndex === -1) {
@@ -2090,6 +2124,7 @@ export const apiClient = {
         }
       }
 
+      if (!ENABLE_SAMPLE_FALLBACK) return serverOnlyResponse(backendResponse);
       await delay(1500);
       const txIndex = getStorage().transactions.findIndex(t => t.id === transactionId);
       if (txIndex === -1) {

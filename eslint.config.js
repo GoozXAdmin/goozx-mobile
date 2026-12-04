@@ -7,7 +7,7 @@ module.exports = defineConfig([
   expoConfig,
   prettierRecommended,
   {
-    // Copies of the website's code are kept byte for byte, so they are not linted or reformatted here.
+    // The shared logic keeps the website's formatting, so it is not linted or reformatted here.
     ignores: ["dist/*", "lib/web/**", "lib/web-shared/**", "lib/world-dots.ts", "docs/**", "scripts/**", "android/**", "ios/**"],
   },
 ]);

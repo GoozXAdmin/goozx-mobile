@@ -6,6 +6,8 @@ const PARTIAL_CACHE_DURATION = 5 * 60 * 1000;
 const STORAGE_KEY_RATES = "airx_exchange_rates_v4";
 const STORAGE_KEY_TIMES = "airx_last_fetch_times_v4";
 const STORAGE_KEY_BANK_RATES = "airx_bank_exchange_rates_v1";
+// Sample bank rates stand in for the server only when this is switched on (demo and preview builds).
+const ENABLE_SAMPLE_FALLBACK = process.env.NEXT_PUBLIC_ENABLE_SAMPLE_FALLBACK === "true";
 export class ExchangeRateUnavailableError extends Error {}
 
 export interface CBEExchangeRate {
@@ -216,6 +218,7 @@ function getMockPairRate(
   targetCurrency: string,
   bankCode?: string
 ): number | null {
+  if (!ENABLE_SAMPLE_FALLBACK) return null;
   const normalizedBase = baseCurrency.toUpperCase();
   const normalizedTarget = targetCurrency.toUpperCase();
 

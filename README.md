@@ -22,11 +22,11 @@ To try the app without an airX server, use demo mode: `cp .env.demo .env`. See `
 
 ## Environment
 
-| Variable                         | Purpose                                                                                                                   |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `EXPO_PUBLIC_API_ORIGIN`         | Gateway server address. All `/api/v1/...` calls go here.                                                                  |
-| `EXPO_PUBLIC_ENABLE_SAMPLE_DATA` | `true` lets built in sample data fill screens when the server can't be reached. Must be `false` for any real build.       |
-| `EXPO_PUBLIC_DEMO_MODE`          | `true` runs a small built in demo server on the device (`lib/platform/demo-mode.ts`). Must be `false` for any real build. |
+| Variable                         | Purpose                                                                                                                                                       |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `EXPO_PUBLIC_API_ORIGIN`         | Gateway server address. All `/api/v1/...` calls go here.                                                                                                      |
+| `EXPO_PUBLIC_ENABLE_SAMPLE_DATA` | `true` lets built in sample answers stand in for the server. With `false`, a server that can't be reached shows an error. Must be `false` for any real build. |
+| `EXPO_PUBLIC_DEMO_MODE`          | `true` runs a small built in demo server on the device (`lib/platform/demo-mode.ts`). Must be `false` for any real build.                                     |
 
 `eas.json` sets these for each build profile, so store builds never use sample data or demo mode.
 

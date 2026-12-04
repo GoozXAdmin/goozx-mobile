@@ -36,7 +36,9 @@ export default function Amount() {
   const [method, setMethod] = useState<PaymentMethod>(
     () => (sessionStorage.getItem("remittance_payment_method") as PaymentMethod) || "ach"
   );
-  const [live, setLive] = useState<{ key: string; breakdown: Breakdown } | null>(null);
+  // The server's quote for the current bank and amount; breakdown is null when the server couldn't give one.
+  const [live, setLive] = useState<{ key: string; breakdown: Breakdown | null } | null>(null);
+  const [retry, setRetry] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   // The first key press replaces the suggested amount instead of adding to it.
@@ -50,7 +52,8 @@ export default function Amount() {
   // Show the local estimate at once, then swap in the server's breakdown when it arrives.
   const quoteKey = `${bank?.code}:${amount}`;
   const estimate = useMemo(() => (bank ? fallbackBreakdown(bank, Number(amount)) : null), [bank, amount]);
-  const breakdown = live?.key === quoteKey ? live.breakdown : estimate;
+  const quote = live?.key === quoteKey ? live.breakdown : undefined;
+  const breakdown = quote ?? estimate;
 
   useEffect(() => {
     if (!bank) return;
@@ -60,7 +63,7 @@ export default function Amount() {
       if (id === reqId.current) setLive({ key: `${bank.code}:${amount}`, breakdown: result });
     }, 350);
     return () => clearTimeout(timer);
-  }, [bank, amount]);
+  }, [bank, amount, retry]);
 
   if (!bank) return null;
 
@@ -94,8 +97,13 @@ export default function Amount() {
       warn();
       return setError(problem === "amountEnterValid" ? t("amountEnterValid") : problem);
     }
-    if (!breakdown) return setError(t("amountCalculating"));
-    saveAmountStep(amount, breakdown, bank, activeMethod);
+    if (quote === undefined) return setError(t("amountCalculating"));
+    if (quote === null) {
+      warn();
+      setRetry((r) => r + 1);
+      return setError(t("appRateUnavailable"));
+    }
+    saveAmountStep(amount, quote, bank, activeMethod);
     router.push("/send/recipient");
   };
 
