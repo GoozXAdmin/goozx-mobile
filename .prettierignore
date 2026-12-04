@@ -1,0 +1,8 @@
+dist
+node_modules
+lib/web
+lib/web-shared
+lib/world-dots.ts
+package-lock.json
+android
+ios

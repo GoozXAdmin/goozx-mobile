@@ -1,36 +1,68 @@
 {
   "expo": {
-    "name": "GoozX",
-    "slug": "goozx-mobile",
+    "name": "airX",
+    "slug": "airx-mobile",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "scheme": "goozx",
-    "userInterfaceStyle": "light",
-    "newArchEnabled": true,
+    "scheme": "airx",
+    "userInterfaceStyle": "automatic",
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#7C3AED"
+      "backgroundColor": "#FAF9FC"
     },
     "ios": {
-      "supportsTablet": true,
-      "bundleIdentifier": "com.goozx.mobile",
+      "supportsTablet": false,
+      "bundleIdentifier": "com.airx.remittance",
       "infoPlist": {
-        "NSFaceIDUsageDescription": "Use Face ID to securely log in to your GoozX account"
+        "NSFaceIDUsageDescription": "Use Face ID to unlock airX and confirm transfers.",
+        "NSCameraUsageDescription": "airX uses the camera to photograph your ID during verification.",
+        "NSPhotoLibraryUsageDescription": "airX lets you choose a photo of your ID during verification."
+      },
+      "buildNumber": "1",
+      "config": {
+        "usesNonExemptEncryption": false
       }
     },
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#7C3AED"
+        "backgroundColor": "#FFFFFF"
       },
-      "package": "com.goozx.mobile"
+      "package": "com.airx.remittance",
+      "permissions": ["USE_BIOMETRIC", "USE_FINGERPRINT", "CAMERA"],
+      "versionCode": 1,
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ]
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "bundler": "metro"
     },
     "plugins": [
       "expo-router",
       "expo-secure-store",
-      "expo-local-authentication"
+      "expo-local-authentication",
+      "expo-font",
+      [
+        "expo-notifications",
+        {
+          "color": "#6F22B7"
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "airX uses the camera to photograph your ID during verification.",
+          "photosPermission": "airX lets you choose a photo of your ID during verification.",
+          "microphonePermission": false
+        }
+      ]
     ]
   }
 }
