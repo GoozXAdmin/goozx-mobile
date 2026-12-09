@@ -390,7 +390,7 @@ export async function initiateTransfer(
 
 /** Shows a plain message instead of the client's technical connection errors. */
 export function friendlyError(message?: string) {
-  if (!message || /cooldown|failed to connect|timed out|backend/i.test(message)) {
+  if (!message || /cooldown|failed to connect|timed ?out|econnrefused|enotfound|econnreset|network|backend/i.test(message)) {
     return "We couldn't reach airX right now. Please check your connection and try again in a few seconds.";
   }
   return message;

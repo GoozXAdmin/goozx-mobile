@@ -17,7 +17,7 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_ORIGIN": "https://REPLACE-WITH-TEST-SERVER",
+        "EXPO_PUBLIC_API_ORIGIN": "http://10.10.10.40:8001",
         "EXPO_PUBLIC_ENABLE_SAMPLE_DATA": "false"
       }
     },

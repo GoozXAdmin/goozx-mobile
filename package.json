@@ -13,7 +13,8 @@
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "typecheck": "tsc --noEmit",
-    "check": "npm run typecheck && npm run lint"
+    "check": "npm run typecheck && npm run lint",
+    "test": "jest"
   },
   "dependencies": {
     "@expo-google-fonts/geist": "^0.4.2",
@@ -57,11 +58,15 @@
   },
   "devDependencies": {
     "@babel/core": "^7.25.2",
+    "@react-native/jest-preset": "^0.88.1",
+    "@types/jest": "^29.5.14",
     "@types/react": "~19.2.0",
     "eslint": "^9.39.5",
     "eslint-config-expo": "^58.0.4",
     "eslint-config-prettier": "^10.1.9",
     "eslint-plugin-prettier": "^5.5.7",
+    "jest": "^30.4.2",
+    "jest-expo": "^58.0.16",
     "prettier": "^3.10.1",
     "typescript": "^5.3.0"
   }

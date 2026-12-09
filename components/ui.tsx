@@ -119,6 +119,7 @@ export function Screen({
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "web" ? undefined : "padding"}>
         {scroll ? (
           <ScrollView
+            style={{ flex: 1 }}
             keyboardShouldPersistTaps="handled"
             refreshControl={refreshControl}
             contentContainerStyle={[pad, { paddingBottom: 24, flexGrow: 1 }, contentStyle]}
