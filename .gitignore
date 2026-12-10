@@ -11,3 +11,6 @@ android/
 *.orig.*
 web-build/
 .env.local
+.env
+preview/
+check-output/

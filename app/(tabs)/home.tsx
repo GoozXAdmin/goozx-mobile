@@ -1,175 +1,219 @@
-import { useEffect, useState, useCallback } from "react";
-import {
-  View,
-  Text,
-  TouchableOpacity,
-  ScrollView,
-  RefreshControl,
-  ActivityIndicator,
-} from "react-native";
-import { router } from "expo-router";
+import { useCallback, useState } from "react";
+import { Pressable, RefreshControl, View } from "react-native";
+import { router, useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import Svg, { Path } from "react-native-svg";
+import { AText, Avatar, Banner, Button, Card, Gap, IconButton, Logo, Screen, money, shadow, type IconName } from "@/components/ui";
+import { useTheme } from "@/lib/theme";
+import { useT, type TKey } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth-context";
-import { api, type Transaction, type FxQuote } from "@/lib/api-client";
+import { getTransactions, refreshTransactions, useRates, type Tx } from "@/lib/data";
+import { apiClient } from "@/lib/web/api-client";
+import { TxRow } from "@/components/tx-row";
+import { fetchLiveKyc, isCachedApproved, withKycStatus } from "@/lib/kyc-status";
 
-export default function HomeScreen() {
-  const { user } = useAuth();
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [rate, setRate] = useState<FxQuote | null>(null);
+const ACTIONS: { icon: IconName; label: TKey; to: string }[] = [
+  { icon: "receipt-outline", label: "appPayBills", to: "/send/bills" },
+  { icon: "people-outline", label: "appRecipients", to: "/recipients" },
+  { icon: "trending-up-outline", label: "rates", to: "/(tabs)/rates" },
+  { icon: "time-outline", label: "appActivity", to: "/(tabs)/activity" },
+];
+
+export default function Home() {
+  const { c } = useTheme();
+  const { t } = useT();
+  const { user, session, setUser } = useAuth();
+  const rates = useRates();
+  const [txs, setTxs] = useState<Tx[]>(() => getTransactions());
+  const [unread, setUnread] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [loading, setLoading] = useState(true);
 
-  const fetchData = useCallback(async () => {
-    try {
-      const [txResult, rateResult] = await Promise.allSettled([
-        api.transactions.list({ limit: 5 }),
-        api.rates.getQuote("USD", "ETB"),
-      ]);
-      if (txResult.status === "fulfilled") setTransactions(txResult.value.items || []);
-      if (rateResult.status === "fulfilled") setRate(rateResult.value);
-    } catch {}
-    setLoading(false);
-  }, []);
+  // Pick up a KYC decision made while the app was closed (only asked while not approved).
+  const syncKyc = useCallback(async () => {
+    if (isCachedApproved(user)) return;
+    const r = await fetchLiveKyc(session?.token);
+    if (r && user && r.kycStatus && r.kycStatus !== String(user.kycStatus ?? "").toLowerCase()) {
+      setUser(withKycStatus(user, r.approved ? "approved" : r.kycStatus));
+    }
+  }, [user, session?.token, setUser]);
 
-  useEffect(() => { fetchData(); }, [fetchData]);
+  useFocusEffect(
+    useCallback(() => {
+      syncKyc();
+      setTxs(getTransactions());
+      refreshTransactions().then(({ txs: latest }) => setTxs(latest));
+      apiClient.notifications
+        .list({ limit: 20 }, session?.token)
+        .then((r) => setUnread(r.unreadCount > 0))
+        .catch(() => {});
+    }, [session?.token, syncKyc])
+  );
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await fetchData();
+    const [, , history] = await Promise.all([rates.reload(), syncKyc(), refreshTransactions()]);
+    setTxs(history.txs);
     setRefreshing(false);
   };
 
-  const displayName = user?.firstName || user?.name || user?.email?.split("@")[0] || "User";
-
-  const statusColor = (s: string) => {
-    if (s === "completed") return "#16A34A";
-    if (s === "failed") return "#DC2626";
-    return "#F59E0B";
-  };
-
-  if (loading) {
-    return (
-      <View style={{ flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: "#fff" }}>
-        <ActivityIndicator size="large" color="#7C3AED" />
-      </View>
-    );
-  }
+  const first = user?.firstName || user?.name?.split(" ")[0] || "";
+  const kyc = String(user?.kycStatus ?? "");
+  const brand = c.mode === "dark" ? c.purpleDeep : c.purple;
 
   return (
-    <ScrollView
-      style={{ flex: 1, backgroundColor: "#F9FAFB" }}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#7C3AED" />}
-    >
-      {/* Header */}
-      <View style={{ backgroundColor: "#7C3AED", paddingTop: 60, paddingBottom: 32, paddingHorizontal: 24, borderBottomLeftRadius: 24, borderBottomRightRadius: 24 }}>
-        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}>
-          <View>
-            <Text style={{ fontSize: 14, color: "#DDD6FE" }}>Welcome back</Text>
-            <Text style={{ fontSize: 22, fontWeight: "800", color: "#fff" }}>{displayName}</Text>
+    <Screen refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={c.purple} />}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingTop: 6 }}>
+        <Logo height={26} />
+        <View style={{ flex: 1 }} />
+        <IconButton icon="notifications-outline" label={t("notifications")} badge={unread} onPress={() => router.push("/notifications")} />
+        <Pressable accessibilityRole="button" accessibilityLabel={t("appProfile")} onPress={() => router.push("/(tabs)/profile")}>
+          <Avatar name={user?.name || first || "airX"} size={44} />
+        </Pressable>
+      </View>
+
+      <Gap h={18} />
+      <AText variant="smallStrong" color={c.muted}>
+        {first ? t("appGreeting", { name: first }) : t("appGreetingNoName")}
+      </AText>
+      <AText variant="title" style={{ marginTop: 2 }}>
+        {t("appWhoToday")}
+      </AText>
+
+      {!isCachedApproved(user) ? (
+        <>
+          <Gap h={14} />
+          <Pressable accessibilityRole="button" onPress={() => router.push("/verify")}>
+            <Banner
+              tone={kyc === "pending" ? "purple" : "pink"}
+              icon={kyc === "pending" ? "hourglass-outline" : "shield-checkmark-outline"}
+              text={
+                kyc === "pending"
+                  ? t("appKycBannerPending")
+                  : kyc === "rejected" || kyc === "sent_back" || kyc === "info_requested"
+                    ? t("appKycBannerFix")
+                    : t("appKycBanner")
+              }
+            />
+          </Pressable>
+        </>
+      ) : null}
+
+      <Gap h={16} />
+      <View style={{ backgroundColor: c.card, borderWidth: 1, borderColor: c.line, borderRadius: 20, padding: 18, ...shadow(c, 14) }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <AText variant="label" color={c.muted} numberOfLines={1}>
+            {t("appTodaysRate")}
+          </AText>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+            <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: rates.live ? c.pinkText : c.faint }} />
+            <AText variant="caption" weight="bold" color={rates.live ? c.pinkText : c.muted} style={{ fontSize: 11 }}>
+              {rates.live ? t("appLive") : t("appReferenceRate")}
+            </AText>
           </View>
-          <TouchableOpacity
-            onPress={() => router.push("/(tabs)/profile")}
-            style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: "rgba(255,255,255,0.2)", justifyContent: "center", alignItems: "center" }}
+          <View style={{ flex: 1, flexDirection: "row", alignItems: "center", marginLeft: 6 }}>
+            <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: c.purple }} />
+            <Svg viewBox="0 0 100 20" preserveAspectRatio="none" style={{ flex: 1, height: 18 }}>
+              <Path
+                d="M0 16 Q 50 -8 100 10"
+                fill="none"
+                stroke={c.routeBase}
+                strokeWidth={2}
+                strokeDasharray="2 5"
+                strokeLinecap="round"
+                vectorEffect="non-scaling-stroke"
+              />
+            </Svg>
+            <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: c.pink }} />
+          </View>
+        </View>
+        <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+          <AText variant="bodyStrong" color={c.muted}>
+            $1 =
+          </AText>
+          <AText variant="money">{rates.loading ? "—" : money(rates.usdToEtb, 4)}</AText>
+          <AText variant="bodyStrong" color={c.pinkText}>
+            ETB
+          </AText>
+        </View>
+        <View
+          style={{
+            flexDirection: "row",
+            marginTop: 14,
+            paddingTop: 12,
+            borderTopWidth: 1,
+            borderTopColor: c.lineSoft,
+            alignItems: "center",
+          }}
+        >
+          <View style={{ flex: 1 }}>
+            <AText variant="caption" color={c.muted}>
+              {t("dashboardCashBuying")}
+            </AText>
+            <AText variant="bodyStrong" style={{ fontSize: 15 }}>
+              {money(rates.cashBuying, 4)}
+            </AText>
+          </View>
+          <View style={{ flex: 1 }}>
+            <AText variant="caption" color={c.muted}>
+              {t("appSelling")}
+            </AText>
+            <AText variant="bodyStrong" style={{ fontSize: 15 }}>
+              {money(rates.selling, 4)}
+            </AText>
+          </View>
+        </View>
+        <Gap h={16} />
+        <Button title={t("appSendMoney")} iconRight="arrow-forward" onPress={() => router.push("/send")} />
+      </View>
+
+      <Gap h={16} />
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        {ACTIONS.map((a) => (
+          <Pressable
+            key={a.label}
+            accessibilityRole="button"
+            accessibilityLabel={t(a.label)}
+            onPress={() => router.push(a.to as any)}
+            style={({ pressed }) => ({
+              flex: 1,
+              height: 78,
+              borderRadius: 14,
+              borderWidth: 1,
+              borderColor: c.line,
+              backgroundColor: c.card,
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 7,
+              opacity: pressed ? 0.7 : 1,
+            })}
           >
-            <Ionicons name="person" size={22} color="#fff" />
-          </TouchableOpacity>
-        </View>
-
-        {/* Rate Card */}
-        {rate && (
-          <View style={{ backgroundColor: "rgba(255,255,255,0.15)", borderRadius: 16, padding: 16 }}>
-            <Text style={{ fontSize: 12, color: "#DDD6FE", fontWeight: "600" }}>USD → ETB Rate</Text>
-            <Text style={{ fontSize: 28, fontWeight: "800", color: "#fff", marginTop: 4 }}>
-              1 USD = {rate.rate?.toFixed(2) || "—"} ETB
-            </Text>
-            {rate.provider && (
-              <Text style={{ fontSize: 11, color: "#C4B5FD", marginTop: 4 }}>via {rate.provider}</Text>
-            )}
-          </View>
-        )}
+            <Ionicons name={a.icon} size={22} color={brand} />
+            <AText variant="caption" weight="semibold" numberOfLines={1} style={{ fontSize: 12 }}>
+              {t(a.label)}
+            </AText>
+          </Pressable>
+        ))}
       </View>
 
-      {/* Quick Actions */}
-      <View style={{ paddingHorizontal: 24, marginTop: 24 }}>
-        <Text style={{ fontSize: 16, fontWeight: "700", color: "#111827", marginBottom: 12 }}>Quick Actions</Text>
-        <View style={{ flexDirection: "row", gap: 12 }}>
-          {[
-            { icon: "paper-plane" as const, label: "Send Money", color: "#7C3AED", bg: "#F5F3FF", route: "/(tabs)/send" },
-            { icon: "trending-up" as const, label: "View Rates", color: "#2563EB", bg: "#EFF6FF", route: "/(tabs)/rates" },
-            { icon: "receipt" as const, label: "Activity", color: "#059669", bg: "#ECFDF5", route: "/(tabs)/transactions" },
-          ].map((action) => (
-            <TouchableOpacity
-              key={action.label}
-              onPress={() => router.push(action.route as any)}
-              style={{ flex: 1, backgroundColor: action.bg, borderRadius: 16, padding: 16, alignItems: "center" }}
-            >
-              <View style={{ width: 44, height: 44, borderRadius: 12, backgroundColor: action.color + "18", justifyContent: "center", alignItems: "center", marginBottom: 8 }}>
-                <Ionicons name={action.icon} size={22} color={action.color} />
-              </View>
-              <Text style={{ fontSize: 12, fontWeight: "600", color: "#374151" }}>{action.label}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
+      <Gap h={22} />
+      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+        <AText variant="h2">{t("appRecentTransfers")}</AText>
+        <Pressable accessibilityRole="link" onPress={() => router.push("/(tabs)/activity")} hitSlop={10}>
+          <AText variant="smallStrong" color={brand}>
+            {t("appSeeAll")}
+          </AText>
+        </Pressable>
       </View>
-
-      {/* Recent Transactions */}
-      <View style={{ paddingHorizontal: 24, marginTop: 28, marginBottom: 32 }}>
-        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-          <Text style={{ fontSize: 16, fontWeight: "700", color: "#111827" }}>Recent Activity</Text>
-          <TouchableOpacity onPress={() => router.push("/(tabs)/transactions")}>
-            <Text style={{ fontSize: 13, color: "#7C3AED", fontWeight: "600" }}>See All</Text>
-          </TouchableOpacity>
-        </View>
-
-        {transactions.length === 0 ? (
-          <View style={{ backgroundColor: "#fff", borderRadius: 16, padding: 32, alignItems: "center" }}>
-            <Ionicons name="receipt-outline" size={40} color="#D1D5DB" />
-            <Text style={{ fontSize: 14, color: "#9CA3AF", marginTop: 12 }}>No transactions yet</Text>
-            <TouchableOpacity
-              onPress={() => router.push("/(tabs)/send")}
-              style={{ marginTop: 16, paddingHorizontal: 20, paddingVertical: 10, backgroundColor: "#7C3AED", borderRadius: 10 }}
-            >
-              <Text style={{ color: "#fff", fontWeight: "600", fontSize: 13 }}>Send Money</Text>
-            </TouchableOpacity>
-          </View>
-        ) : (
-          <View style={{ backgroundColor: "#fff", borderRadius: 16, overflow: "hidden" }}>
-            {transactions.slice(0, 5).map((tx, i) => (
-              <TouchableOpacity
-                key={tx.id}
-                onPress={() => router.push({ pathname: "/(tabs)/transactions", params: { txId: tx.id } })}
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  padding: 16,
-                  borderBottomWidth: i < transactions.length - 1 ? 1 : 0,
-                  borderBottomColor: "#F3F4F6",
-                }}
-              >
-                <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: "#F5F3FF", justifyContent: "center", alignItems: "center", marginRight: 12 }}>
-                  <Ionicons name="arrow-up-circle" size={20} color="#7C3AED" />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={{ fontSize: 14, fontWeight: "600", color: "#111827" }}>
-                    {tx.receiver?.fullName || tx.referenceNumber || "Transfer"}
-                  </Text>
-                  <Text style={{ fontSize: 12, color: "#9CA3AF", marginTop: 2 }}>
-                    {new Date(tx.createdAt).toLocaleDateString()}
-                  </Text>
-                </View>
-                <View style={{ alignItems: "flex-end" }}>
-                  <Text style={{ fontSize: 14, fontWeight: "700", color: "#111827" }}>
-                    ${tx.amount?.toFixed(2)}
-                  </Text>
-                  <Text style={{ fontSize: 11, fontWeight: "600", color: statusColor(tx.status), marginTop: 2 }}>
-                    {tx.status?.toUpperCase()}
-                  </Text>
-                </View>
-              </TouchableOpacity>
-            ))}
-          </View>
-        )}
-      </View>
-    </ScrollView>
+      <Gap h={4} />
+      {txs.length === 0 ? (
+        <Card>
+          <AText variant="small" color={c.muted} align="center">
+            {t("appNoTransfers")}
+          </AText>
+        </Card>
+      ) : (
+        txs.slice(0, 3).map((tx, i, arr) => <TxRow key={tx.id} tx={tx} last={i === arr.length - 1} />)
+      )}
+    </Screen>
   );
 }

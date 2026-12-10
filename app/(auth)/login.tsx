@@ -1,136 +1,133 @@
 import { useState } from "react";
-import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  KeyboardAvoidingView,
-  Platform,
-  Alert,
-  ActivityIndicator,
-} from "react-native";
-import { router } from "expo-router";
-import { api } from "@/lib/api-client";
+import { Pressable, View } from "react-native";
+import { router, useLocalSearchParams } from "expo-router";
+import { AText, Banner, Button, Field, Gap, Header, Logo, Screen } from "@/components/ui";
+import { useTheme } from "@/lib/theme";
+import { useT } from "@/lib/i18n";
+import { useAuth } from "@/lib/auth-context";
+import { ApiError, errorMessage } from "@/lib/auth-flows";
+import { success, warn } from "@/lib/haptics";
+import { DEMO_MODE, DEMO_PASSWORD } from "@/lib/platform/demo-mode";
 
-export default function LoginScreen() {
-  const [email, setEmail] = useState("");
+export default function Login() {
+  const { c } = useTheme();
+  const { t } = useT();
+  const { login } = useAuth();
+  const params = useLocalSearchParams<{ verified?: string; reset?: string }>();
+  const [emailOrPhone, setEmailOrPhone] = useState("");
+  const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<{ emailOrPhone?: string; password?: string }>({});
 
-  const handleContinue = async () => {
-    const trimmed = email.trim().toLowerCase();
-    if (!trimmed || !trimmed.includes("@")) {
-      Alert.alert("Invalid Email", "Please enter a valid email address.");
-      return;
-    }
-
+  const submit = async () => {
+    const fe: typeof fieldErrors = {};
+    if (!emailOrPhone.trim()) fe.emailOrPhone = t("appRequired");
+    if (!password) fe.password = t("appRequired");
+    setFieldErrors(fe);
+    if (Object.keys(fe).length) return;
     setLoading(true);
+    setError("");
     try {
-      const result = await api.auth.userLookup(trimmed);
-      router.push({
-        pathname: "/(auth)/otp",
-        params: {
-          email: trimmed,
-          sessionToken: result.sessionToken,
-          otpType: result.otpType,
-        },
-      });
-    } catch (err: any) {
-      Alert.alert("Error", err.message || "Something went wrong");
+      const signedIn = await login(emailOrPhone, password);
+      success();
+      router.replace("/(tabs)/home");
+      // Same as the website: someone who hasn't started verification is taken there first.
+      const kyc = String(signedIn?.kycStatus ?? "").toLowerCase();
+      if (kyc === "not_submitted" || kyc === "") router.push("/verify");
+    } catch (e) {
+      warn();
+      if (e instanceof ApiError && (e.status === 401 || e.status === 400)) setError(t("appWrongCredentials"));
+      else setError(errorMessage(e, t("appLoginFailed")));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === "ios" ? "padding" : "height"}
-      style={{ flex: 1, backgroundColor: "#fff" }}
-    >
-      <View style={{ flex: 1, paddingHorizontal: 24, justifyContent: "center" }}>
-        {/* Logo / Brand */}
-        <View style={{ alignItems: "center", marginBottom: 48 }}>
-          <View
-            style={{
-              width: 72,
-              height: 72,
-              borderRadius: 20,
-              backgroundColor: "#7C3AED",
-              justifyContent: "center",
-              alignItems: "center",
-              marginBottom: 16,
-            }}
-          >
-            <Text style={{ fontSize: 28, fontWeight: "800", color: "#fff" }}>G</Text>
-          </View>
-          <Text style={{ fontSize: 28, fontWeight: "800", color: "#111827" }}>
-            Welcome to GoozX
-          </Text>
-          <Text style={{ fontSize: 15, color: "#6B7280", marginTop: 6, textAlign: "center" }}>
-            Send money abroad quickly and securely
-          </Text>
-        </View>
-
-        {/* Email Input */}
-        <View style={{ marginBottom: 16 }}>
-          <Text style={{ fontSize: 13, fontWeight: "600", color: "#374151", marginBottom: 6 }}>
-            Email Address
-          </Text>
-          <TextInput
-            value={email}
-            onChangeText={setEmail}
-            placeholder="you@example.com"
-            placeholderTextColor="#9CA3AF"
-            keyboardType="email-address"
-            autoCapitalize="none"
-            autoComplete="email"
-            autoCorrect={false}
-            style={{
-              height: 52,
-              borderWidth: 1.5,
-              borderColor: email ? "#7C3AED" : "#E5E7EB",
-              borderRadius: 14,
-              paddingHorizontal: 16,
-              fontSize: 16,
-              color: "#111827",
-              backgroundColor: "#F9FAFB",
-            }}
-          />
-        </View>
-
-        {/* Continue Button */}
-        <TouchableOpacity
-          onPress={handleContinue}
-          disabled={loading || !email.trim()}
-          activeOpacity={0.8}
-          style={{
-            height: 52,
-            borderRadius: 14,
-            backgroundColor: loading || !email.trim() ? "#DDD6FE" : "#7C3AED",
-            justifyContent: "center",
-            alignItems: "center",
-            marginBottom: 24,
-          }}
-        >
-          {loading ? (
-            <ActivityIndicator color="#fff" />
-          ) : (
-            <Text style={{ fontSize: 16, fontWeight: "700", color: "#fff" }}>
-              Continue
-            </Text>
-          )}
-        </TouchableOpacity>
-
-        {/* Register link */}
-        <TouchableOpacity
-          onPress={() => router.push("/(auth)/register")}
-          style={{ alignItems: "center" }}
-        >
-          <Text style={{ fontSize: 14, color: "#6B7280" }}>
-            Don't have an account?{" "}
-            <Text style={{ color: "#7C3AED", fontWeight: "600" }}>Sign up</Text>
-          </Text>
-        </TouchableOpacity>
+    <Screen edges={["top", "bottom"]}>
+      <Header right={<Logo height={26} />} />
+      <Gap h={20} />
+      <AText variant="title">{t("appWelcomeBack")}</AText>
+      <AText variant="body" color={c.sub} style={{ marginTop: 8 }}>
+        {t("appLoginSubtitle")}
+      </AText>
+      {DEMO_MODE ? (
+        <>
+          <Gap h={12} />
+          <Banner tone="pink" icon="flask-outline" text={t("appDemoAccounts", { password: DEMO_PASSWORD })} />
+        </>
+      ) : null}
+      <Gap h={24} />
+      {params.verified === "1" ? (
+        <>
+          <Banner tone="purple" icon="checkmark-circle-outline" text={t("appEmailVerified")} />
+          <Gap h={14} />
+        </>
+      ) : null}
+      {params.reset === "1" ? (
+        <>
+          <Banner tone="purple" icon="checkmark-circle-outline" text={t("appPasswordResetDone")} />
+          <Gap h={14} />
+        </>
+      ) : null}
+      <Field
+        label={t("appEmailOrPhone")}
+        value={emailOrPhone}
+        onChangeText={(v) => {
+          setEmailOrPhone(v);
+          setFieldErrors((f) => ({ ...f, emailOrPhone: undefined }));
+        }}
+        autoCapitalize="none"
+        autoComplete="username"
+        textContentType="username"
+        keyboardType="email-address"
+        placeholder="you@example.com"
+        error={fieldErrors.emailOrPhone}
+        returnKeyType="next"
+      />
+      <Gap h={14} />
+      <Field
+        label={t("appPassword")}
+        value={password}
+        onChangeText={(v) => {
+          setPassword(v);
+          setFieldErrors((f) => ({ ...f, password: undefined }));
+        }}
+        secureTextEntry
+        autoComplete="current-password"
+        textContentType="password"
+        error={fieldErrors.password}
+        returnKeyType="go"
+        onSubmitEditing={submit}
+      />
+      <Pressable
+        accessibilityRole="link"
+        onPress={() => router.push("/(auth)/forgot")}
+        style={{ alignSelf: "flex-end", paddingVertical: 12 }}
+      >
+        <AText variant="smallStrong" color={c.mode === "dark" ? c.purpleDeep : c.purple}>
+          {t("appForgotPassword")}
+        </AText>
+      </Pressable>
+      {error ? (
+        <>
+          <Banner tone="danger" icon="alert-circle-outline" text={error} />
+          <Gap h={12} />
+        </>
+      ) : null}
+      <Button title={t("login")} loading={loading} onPress={submit} />
+      <View style={{ flex: 1, minHeight: 24 }} />
+      <View style={{ flexDirection: "row", justifyContent: "center", gap: 6, paddingBottom: 8 }}>
+        <AText variant="small" color={c.sub}>
+          {t("appNewToAirx")}
+        </AText>
+        <Pressable accessibilityRole="link" onPress={() => router.replace("/(auth)/signup")}>
+          <AText variant="smallStrong" color={c.mode === "dark" ? c.purpleDeep : c.purple}>
+            {t("appCreateAccount")}
+          </AText>
+        </Pressable>
       </View>
-    </KeyboardAvoidingView>
+    </Screen>
   );
 }
