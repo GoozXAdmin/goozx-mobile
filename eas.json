@@ -26,7 +26,7 @@
       "autoIncrement": true,
       "channel": "production",
       "env": {
-        "EXPO_PUBLIC_API_ORIGIN": "https://REPLACE-WITH-LIVE-SERVER",
+        "EXPO_PUBLIC_API_ORIGIN": "https://airxwave.com",
         "EXPO_PUBLIC_ENABLE_SAMPLE_DATA": "false"
       }
     }
