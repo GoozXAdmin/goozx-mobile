@@ -21,6 +21,12 @@
         "EXPO_PUBLIC_ENABLE_SAMPLE_DATA": "false"
       }
     },
+    "preview-public": {
+      "extends": "preview",
+      "env": {
+        "EXPO_PUBLIC_API_ORIGIN": "https://airxwave.com"
+      }
+    },
     "production": {
       "extends": "base",
       "autoIncrement": true,
