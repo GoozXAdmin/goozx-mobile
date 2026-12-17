@@ -2,10 +2,13 @@ import { useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
 import { router } from "expo-router";
 import { AText, Banner, Button, Field, Gap, Header, Screen } from "@/components/ui";
+import { SelectField } from "@/components/kyc-ui";
 import { CodeInput } from "@/components/code-input";
 import { PasswordRules } from "@/components/password-rules";
 import { useTheme } from "@/lib/theme";
 import { useT } from "@/lib/i18n";
+import { setFundingIntent, type FundingIntent } from "@/lib/kyc-status";
+import { expectedPaymentMethods } from "@/lib/web/onboarding-data";
 import {
   errorMessage,
   maskEmailOrPhone,
@@ -24,6 +27,8 @@ export default function Signup() {
   const { c } = useTheme();
   const { t } = useT();
   const [form, setForm] = useState<SignupForm>(EMPTY);
+  const [intent, setIntent] = useState<FundingIntent | "">("");
+  const [intentError, setIntentError] = useState("");
   const [errors, setErrors] = useState<Partial<Record<keyof SignupForm, string>>>({});
   const [step, setStep] = useState<"form" | "code">("form");
   const [code, setCode] = useState("");
@@ -46,7 +51,9 @@ export default function Signup() {
   const submit = async () => {
     const e = validateSignup(form);
     setErrors(e);
-    if (Object.keys(e).length) return warn();
+    const missingIntent = !intent;
+    setIntentError(missingIntent ? t("appFundingIntentRequired") : "");
+    if (Object.keys(e).length || missingIntent) return warn();
     setLoading(true);
     setError("");
     try {
@@ -58,6 +65,7 @@ export default function Signup() {
         confirmPassword: form.confirmPassword,
       });
       localStorage.setItem("signup_email_or_phone", form.email.trim());
+      setFundingIntent(intent as FundingIntent);
       setDevCode(res?.otp ?? res?.data?.otp ?? null);
       setStep("code");
       setCooldown(45);
@@ -180,6 +188,34 @@ export default function Signup() {
           textContentType="newPassword"
           error={errors.confirmPassword}
         />
+        <SelectField<FundingIntent>
+          label={t("appFundingIntentLabel")}
+          value={intent}
+          onChange={(v) => {
+            setIntent(v);
+            setIntentError("");
+          }}
+          placeholder={t("appFundingIntentLabel")}
+          options={expectedPaymentMethods
+            .filter((o) => o.value)
+            .map((o) => ({
+              value: o.value as FundingIntent,
+              label:
+                o.value === "debit_card"
+                  ? t("appFundingDebit")
+                  : o.value === "credit_card"
+                    ? t("appFundingCredit")
+                    : o.value === "ach"
+                      ? t("appFundingAch")
+                      : t("appFundingCash"),
+            }))}
+          error={intentError || null}
+        />
+        {intent === "cash" ? (
+          <AText variant="caption" color={c.sub}>
+            {t("appFundingIntentHint")}
+          </AText>
+        ) : null}
       </View>
       <Gap h={18} />
       {error ? (

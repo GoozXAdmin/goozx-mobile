@@ -388,6 +388,36 @@ export async function initiateTransfer(
   return { error: friendlyError(res.error?.message || "Initiation failed"), warning };
 }
 
+/* ── Step 4b: transaction OTP — proof-of-possession for card/ACH sends ──────
+ *
+ * Cash senders go through KYC instead; everyone paying by card or bank confirms
+ * each transfer with a one-time code. This is the chargeback defence: the code
+ * ties the sender's registered phone/email to the authorization while the funds
+ * are still in T+1/T+2 settlement.
+ */
+export type OtpChannel = "sms" | "email";
+
+export async function resendTransactionOtp(transactionId: string, channel: OtpChannel, token?: string) {
+  const res = await apiClient.sendMoney.resendOTP(transactionId, token, channel);
+  if (!res.success) throw new Error(res.error?.message || "Could not resend the code");
+  return res.data;
+}
+
+export type ConfirmOtpResult = {
+  nextStep?: string;
+  checkoutUrl?: string;
+  paymentGatewayUrl?: string;
+  paymentMethod?: string;
+  verified?: boolean;
+};
+
+export async function confirmTransactionOtp(transactionId: string, otp: string, token?: string): Promise<ConfirmOtpResult> {
+  if (!/^\d{6}$/.test(otp)) throw new Error("Enter the 6-digit code.");
+  const res = await apiClient.sendMoney.confirm(token, transactionId, otp);
+  if (!res.success || !res.data) throw new Error(res.error?.message || "Invalid or expired code");
+  return res.data as ConfirmOtpResult;
+}
+
 /** Shows a plain message instead of the client's technical connection errors. */
 export function friendlyError(message?: string) {
   if (!message || /cooldown|failed to connect|timed ?out|econnrefused|enotfound|econnreset|network|backend/i.test(message)) {

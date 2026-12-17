@@ -1,4 +1,13 @@
-import { isApprovedStatus, isCachedApproved, withKycStatus, fetchLiveKyc } from "../kyc-status";
+import {
+  isApprovedStatus,
+  isCachedApproved,
+  withKycStatus,
+  fetchLiveKyc,
+  getFundingIntent,
+  setFundingIntent,
+  intentNeedsKyc,
+  kycGateBlocksSend,
+} from "../kyc-status";
 
 describe("isApprovedStatus", () => {
   it("approves 'approved' and 'active' case-insensitively", () => {
@@ -58,5 +67,33 @@ describe("fetchLiveKyc", () => {
       throw new Error("network down");
     }) as typeof fetch;
     expect(await fetchLiveKyc("t")).toBeNull();
+  });
+});
+
+describe("funding intent (cash-only KYC)", () => {
+  beforeEach(() => localStorage.clear());
+
+  it("round-trips a valid intent and rejects garbage", () => {
+    setFundingIntent("cash");
+    expect(getFundingIntent()).toBe("cash");
+    localStorage.setItem("airx_funding_intent", "crypto");
+    expect(getFundingIntent()).toBeNull();
+  });
+
+  it("only cash triggers the KYC requirement", () => {
+    expect(intentNeedsKyc("cash")).toBe(true);
+    for (const i of ["debit_card", "credit_card", "ach", null] as const) {
+      expect(intentNeedsKyc(i)).toBe(false);
+    }
+  });
+
+  it("blocks sending for unapproved cash senders only", () => {
+    const unapproved = { kycStatus: "pending" } as any;
+    setFundingIntent("cash");
+    expect(kycGateBlocksSend(unapproved)).toBe(true);
+    setFundingIntent("ach");
+    expect(kycGateBlocksSend(unapproved)).toBe(false);
+    setFundingIntent("cash");
+    expect(kycGateBlocksSend({ kycStatus: "approved" } as any)).toBe(false);
   });
 });

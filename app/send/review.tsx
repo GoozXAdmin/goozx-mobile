@@ -110,7 +110,10 @@ export default function Review() {
     const res = await initiateTransfer(data, method, purpose, source, session?.token);
     if (res.warning) setNotice(res.warning);
     if (res.transactionId) {
-      router.push({ pathname: "/send/checkout", params: { transactionId: res.transactionId } });
+      // Card and bank sends confirm with a transaction OTP before checkout;
+      // wallet keeps its own push-OTP inside checkout.
+      const next = method === "wallet_balance" ? "/send/checkout" : "/send/otp";
+      router.push({ pathname: next, params: { transactionId: res.transactionId } });
     } else {
       warn();
       setError(res.error || "Initiation failed");

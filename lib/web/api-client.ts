@@ -1668,13 +1668,14 @@ export const apiClient = {
 
     async resendOTP(
       transactionId: string,
-      token?: string
+      token?: string,
+      channel?: "sms" | "email"
     ): Promise<ApiResponse<{ message: string; code: string }>> {
       const backendResponse = await requestBackend<{ message: string; code: string }>(
         "/send/resend-otp",
         {
           method: "POST",
-          body: JSON.stringify({ transactionId }),
+          body: JSON.stringify({ transactionId, ...(channel ? { channel } : {}) }),
         },
         token
       );

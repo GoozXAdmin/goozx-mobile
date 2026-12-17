@@ -6,6 +6,7 @@ import { useTheme } from "@/lib/theme";
 import { useT } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth-context";
 import { ApiError, errorMessage } from "@/lib/auth-flows";
+import { getFundingIntent, intentNeedsKyc } from "@/lib/kyc-status";
 import { success, warn } from "@/lib/haptics";
 import { DEMO_MODE, DEMO_PASSWORD } from "@/lib/platform/demo-mode";
 
@@ -32,9 +33,9 @@ export default function Login() {
       const signedIn = await login(emailOrPhone, password);
       success();
       router.replace("/(tabs)/home");
-      // Same as the website: someone who hasn't started verification is taken there first.
+      // Only cash-funded senders need airX KYC; card/ACH users verify per-transfer with an OTP.
       const kyc = String(signedIn?.kycStatus ?? "").toLowerCase();
-      if (kyc === "not_submitted" || kyc === "") router.push("/verify");
+      if ((kyc === "not_submitted" || kyc === "") && intentNeedsKyc(getFundingIntent())) router.push("/verify");
     } catch (e) {
       warn();
       if (e instanceof ApiError && (e.status === 401 || e.status === 400)) setError(t("appWrongCredentials"));
