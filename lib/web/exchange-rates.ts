@@ -1,14 +1,18 @@
 import { ETHIOPIAN_BANKS } from "./mock-data";
 import { resolveGatewayApiBaseUrl } from "./api-base";
 
-const CACHE_DURATION = 8 * 60 * 60 * 1000;
-const PARTIAL_CACHE_DURATION = 5 * 60 * 1000;
+const CACHE_DURATION = 5 * 60 * 1000;
+const PARTIAL_CACHE_DURATION = 60 * 1000;
 const STORAGE_KEY_RATES = "airx_exchange_rates_v4";
 const STORAGE_KEY_TIMES = "airx_last_fetch_times_v4";
 const STORAGE_KEY_BANK_RATES = "airx_bank_exchange_rates_v1";
-// Sample bank rates stand in for the server only when this is switched on (demo and preview builds).
-const ENABLE_SAMPLE_FALLBACK = process.env.NEXT_PUBLIC_ENABLE_SAMPLE_FALLBACK === "true";
 export class ExchangeRateUnavailableError extends Error {}
+
+// Banks whose rate comes from the bank's own live API (stored by the backend as
+// BANK_DIRECT). These never fall back to cached-from-storage or mock rates.
+const LIVE_RATE_BANKS = new Set(["dashen"]);
+export const isLiveRateBank = (bankCode?: string) =>
+  LIVE_RATE_BANKS.has(String(bankCode || "").toLowerCase());
 
 export interface CBEExchangeRate {
   __component: string;
@@ -73,21 +77,36 @@ const SUPPORTED_CURRENCIES: Currency[] = [
 ];
 
 const DEFAULT_RATES: Record<Currency, number> = {
-  USD: 146.5986,
-  EUR: 170.1717,
-  GBP: 196.1049,
-  SAR: 39.0898,
-  AED: 39.9223,
-  CHF: 184.2617,
-  JPY: 0.9659,
-  CAD: 104.7133,
+  USD: 161.2602,
+  EUR: 187.4512,
+  GBP: 218.3745,
+  SAR: 43.0027,
+  AED: 43.9102,
+  CHF: 199.1825,
+  JPY: 1.0484,
+  CAD: 116.9852,
+};
+
+export const BANK_SPREADS: Record<string, number> = {
+  cbe: 1.0,
+  boa: 1.004,
+  abyssinia: 1.004,
+  dashen: 1.0035,
+  awash: 1.0025,
+  oromia: 1.0015,
+  zemen: 1.003,
+  berhan: 1.001,
+  nib: 1.001,
+  wegagen: 1.002,
+  united: 1.002,
+  hibret: 1.002,
 };
 
 const MOCK_BANK_RATE_LOOKUP: Record<string, number> = Object.fromEntries(
-  ETHIOPIAN_BANKS.filter(
-    (bank) =>
-      typeof bank.exchangeRate === "number" && Number.isFinite(bank.exchangeRate)
-  ).map((bank) => [bank.code.toLowerCase(), bank.exchangeRate as number])
+  ETHIOPIAN_BANKS.map((bank) => {
+    const spread = BANK_SPREADS[bank.code.toLowerCase()] || 1.0;
+    return [bank.code.toLowerCase(), Number((DEFAULT_RATES.USD * spread).toFixed(2))];
+  })
 );
 
 const KNOWN_BANKS: Record<string, { name: string }> = {
@@ -218,7 +237,6 @@ function getMockPairRate(
   targetCurrency: string,
   bankCode?: string
 ): number | null {
-  if (!ENABLE_SAMPLE_FALLBACK) return null;
   const normalizedBase = baseCurrency.toUpperCase();
   const normalizedTarget = targetCurrency.toUpperCase();
 
@@ -226,18 +244,20 @@ function getMockPairRate(
     return null;
   }
 
-  if (normalizedBase === "USD") {
-    const mockBankRate = bankCode
-      ? MOCK_BANK_RATE_LOOKUP[bankCode.toLowerCase()]
-      : null;
-    return mockBankRate ?? DEFAULT_RATES.USD;
+  const baseRate =
+    (lastCBEResponse ? getRate(normalizedBase as Currency) : null) ??
+    DEFAULT_RATES[normalizedBase as Currency] ??
+    null;
+
+  if (baseRate === null) {
+    return null;
   }
 
-  if (normalizedBase in DEFAULT_RATES) {
-    return DEFAULT_RATES[normalizedBase as Currency];
-  }
+  const spread = bankCode
+    ? (BANK_SPREADS[bankCode.toLowerCase()] ?? 1.0)
+    : 1.0;
 
-  return null;
+  return Number((baseRate * spread).toFixed(2));
 }
 
 function createExchangeRateEntry(currency: Currency, rate: number): CBEExchangeRate {
@@ -271,7 +291,13 @@ async function fetchJson<T>(
   path: string,
   params: Record<string, string | number | undefined>
 ): Promise<T> {
-  const url = new URL(`${FX_API_BASE_URL}${path}`);
+  const base =
+    typeof window !== "undefined" && window.location?.origin
+      ? window.location.origin
+      : FX_API_BASE_URL.startsWith("http")
+        ? undefined
+        : process.env.NEXT_PUBLIC_APP_URL || "https://10.10.10.40";
+  const url = new URL(`${FX_API_BASE_URL}${path}`, base);
 
   Object.entries(params).forEach(([key, value]) => {
     if (value !== undefined && value !== null && value !== "") {
@@ -386,6 +412,7 @@ export async function fetchCurrentBankRate(
     });
 
     const rate = extractFirstNumber(payload, [
+      "rate_value",
       rateType,
       "current_rate",
       "rate",
@@ -400,8 +427,12 @@ export async function fetchCurrentBankRate(
       name: KNOWN_BANKS[bankCode]?.name || bankCode,
       usdToEtb: rate,
       lastUpdate:
-        extractFirstString(payload, ["updated_at", "timestamp", "date"]) ||
-        new Date().toISOString(),
+        extractFirstString(payload, [
+          "validity_start",
+          "updated_at",
+          "timestamp",
+          "date",
+        ]) || new Date().toISOString(),
     };
     lastFetchTimes[cacheKey] = now;
     saveToStorage();
@@ -498,6 +529,75 @@ export async function fetchRateHistory(
   }
 }
 
+export async function fetchLiveOpenExchangeRates(): Promise<Record<string, number> | null> {
+  try {
+    const res = await fetch("https://open.er-api.com/v6/latest/USD");
+    if (!res.ok) return null;
+    const json = await res.json();
+    if (json?.result === "success" && json?.rates?.ETB) {
+      return json.rates as Record<string, number>;
+    }
+  } catch (err) {
+    console.warn("[FX] Live open exchange rates API fetch failed", err);
+  }
+  return null;
+}
+
+export interface LiveBankRateItem {
+  id: string;
+  bankCode: string;
+  bankName: string;
+  rate: number;
+  tagKey?: string;
+  icon?: string;
+  lastUpdated: string;
+}
+
+export async function getLiveBankRates(currency: Currency = "USD"): Promise<LiveBankRateItem[]> {
+  await fetchAllExchangeRates();
+  const baseRate = getRate(currency) || DEFAULT_RATES[currency];
+
+  const banks = [
+    { id: "cbe", bankCode: "cbe", bankName: "Commercial Bank of Ethiopia (CBE)", tagKey: "homeBankTagReliable", icon: "/remittance/banks/cbe.png" },
+    { id: "dashen", bankCode: "dashen", bankName: "Dashen Bank", tagKey: "homeBankTagBestRate", icon: "/remittance/banks/dashen.png" },
+    { id: "awash", bankCode: "awash", bankName: "Awash Bank", tagKey: "homeBankTagFast", icon: "/remittance/banks/awash.png" },
+    { id: "abyssinia", bankCode: "boa", bankName: "Bank of Abyssinia", tagKey: "homeBankTagTrust", icon: "/remittance/banks/abyssinia.png" },
+    { id: "oromia", bankCode: "oromia", bankName: "Cooperative Bank of Oromia", tagKey: "homeBankTagReliable", icon: "/remittance/banks/oromia.png" },
+    { id: "zemen", bankCode: "zemen", bankName: "Zemen Bank", tagKey: "homeBankTagBestRate", icon: "/remittance/banks/zemen.png" },
+    { id: "hibret", bankCode: "hibret", bankName: "Hibret Bank", tagKey: "homeBankTagFast", icon: "/remittance/banks/hibret.png" },
+  ];
+
+  return Promise.all(
+    banks.map(async (b) => {
+      let liveRate: number | null = null;
+      let lastUpdated = lastCBEResponse?.date || new Date().toISOString();
+
+      if (currency === "USD" && b.bankCode === "dashen") {
+        try {
+          liveRate = await fetchCurrentBankRate("USD", "ETB", "dashen");
+          const cached = bankRateCache[`BANK_USD_ETB_dashen_transactional_buying`];
+          if (cached?.lastUpdate) lastUpdated = cached.lastUpdate;
+        } catch {
+          liveRate = null;
+        }
+      }
+
+      const spread = BANK_SPREADS[b.bankCode] || 1.0;
+      const rate = liveRate ?? Number((baseRate * spread).toFixed(2));
+
+      return {
+        id: b.id,
+        bankCode: b.bankCode,
+        bankName: b.bankName,
+        rate,
+        tagKey: b.tagKey,
+        icon: b.icon,
+        lastUpdated,
+      };
+    })
+  );
+}
+
 export async function fetchAllExchangeRates(): Promise<CBEResponse | null> {
   const now = Date.now();
   const lastFetch = lastFetchTimes.ALL || 0;
@@ -568,8 +668,32 @@ export async function fetchAllExchangeRates(): Promise<CBEResponse | null> {
     );
     const hasFallbackRates = liveResults.length !== SUPPORTED_CURRENCIES.length;
 
-    if (liveResults.length === 0 && previousResponse) {
-      return previousResponse;
+    if (liveResults.length === 0) {
+      // Fetch directly from live Open Exchange Rates API
+      const openRates = await fetchLiveOpenExchangeRates();
+      if (openRates && openRates.ETB) {
+        const etbPerUsd = openRates.ETB;
+        lastCBEResponse = {
+          date: new Date().toISOString(),
+          exchange_rates: SUPPORTED_CURRENCIES.map((currency) => {
+            let derivedRate = DEFAULT_RATES[currency];
+            if (currency === "USD") {
+              derivedRate = Number(etbPerUsd.toFixed(4));
+            } else if (openRates[currency] && openRates[currency] > 0) {
+              derivedRate = Number((etbPerUsd / openRates[currency]).toFixed(4));
+            }
+            return createExchangeRateEntry(currency, derivedRate);
+          }),
+        };
+        lastFetchTimes.ALL = now;
+        delete lastFetchTimes.ALL_PARTIAL;
+        saveToStorage();
+        return lastCBEResponse;
+      }
+
+      if (previousResponse) {
+        return previousResponse;
+      }
     }
 
     lastCBEResponse = {
@@ -596,6 +720,28 @@ export async function fetchAllExchangeRates(): Promise<CBEResponse | null> {
 
     return lastCBEResponse;
   } catch {
+    // Attempt live Open Exchange Rates on network or Gateway failure
+    const openRates = await fetchLiveOpenExchangeRates();
+    if (openRates && openRates.ETB) {
+      const etbPerUsd = openRates.ETB;
+      lastCBEResponse = {
+        date: new Date().toISOString(),
+        exchange_rates: SUPPORTED_CURRENCIES.map((currency) => {
+          let derivedRate = DEFAULT_RATES[currency];
+          if (currency === "USD") {
+            derivedRate = Number(etbPerUsd.toFixed(4));
+          } else if (openRates[currency] && openRates[currency] > 0) {
+            derivedRate = Number((etbPerUsd / openRates[currency]).toFixed(4));
+          }
+          return createExchangeRateEntry(currency, derivedRate);
+        }),
+      };
+      lastFetchTimes.ALL = now;
+      delete lastFetchTimes.ALL_PARTIAL;
+      saveToStorage();
+      return lastCBEResponse;
+    }
+
     if (previousResponse) {
       return previousResponse;
     }

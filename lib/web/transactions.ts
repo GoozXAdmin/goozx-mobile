@@ -36,6 +36,8 @@ export interface RemittanceTransaction {
   fee: number;
   exchangeRate: number;
   paymentMethod: string;
+  /** Send via Agent: the code to pay with at an agent (until paid, cancelled or expired) */
+  agentCode?: string;
 }
 
 // transaction-service status → customer-facing status
@@ -55,6 +57,7 @@ const PAYMENT_METHOD_LABELS: Record<string, string> = {
   wallet_balance: "AirX Wallet",
   airx_wallet: "AirX Wallet",
   airxwallet: "AirX Wallet",
+  agent_cash: "Cash at an agent",
 };
 
 /**
@@ -94,6 +97,7 @@ export async function fetchMyTransactions(): Promise<RemittanceTransaction[]> {
       fee: Number(r.fee) || 0,
       exchangeRate,
       paymentMethod: PAYMENT_METHOD_LABELS[method] || r.payment_method || "Card",
+      agentCode: r.agent_code ? String(r.agent_code) : "",
     };
   });
 }

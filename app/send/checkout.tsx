@@ -52,6 +52,14 @@ export default function Checkout() {
   useEffect(() => {
     if (!data || !transactionId) router.replace("/send");
   }, [data, transactionId]);
+
+  // Cards are charged through MPGS hosted checkout (WebView) — no PAN in-app.
+  useEffect(() => {
+    const m = data?.paymentMethod;
+    if ((m === "mastercard" || m === "visa") && transactionId) {
+      router.replace({ pathname: "/send/mpgs-checkout", params: { transactionId } });
+    }
+  }, [data, transactionId]);
   if (!data || !transactionId) return null;
 
   const method = data.paymentMethod;

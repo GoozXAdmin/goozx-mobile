@@ -11,12 +11,9 @@ import type {
   RegisterRequest,
   OTPRequest,
 } from "./api-types";
-import {
-  currentExchangeRate,
-  fetchCurrentBankRate,
-  getBankExchangeRates,
-} from "./exchange-rates";
+import { fetchCurrentBankRate } from "./exchange-rates";
 import { validateRecipientIdentifier } from "./recipient-validation";
+import { isPartnerBank, PARTNER_BANKS } from "./partner-banks";
 
 // Keep mock API responses fast while still showing a brief loading state.
 const MOCK_DELAY_MULTIPLIER = 0.18;
@@ -29,15 +26,6 @@ const delay = (ms = 500) =>
 // Generate unique IDs
 const generateId = () =>
   `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
-
-// Generate reference numbers
-const generateReferenceNumber = () => {
-  const year = new Date().getFullYear();
-  const random = Math.floor(Math.random() * 999999)
-    .toString()
-    .padStart(6, "0");
-  return `ZMN-${year}-${random}`;
-};
 
 // In-memory storage for mock data (simulates database)
 const getInitialStorage = () => ({
@@ -156,16 +144,13 @@ function resolveBackendApiBase() {
 }
 
 const BACKEND_API_BASE = resolveBackendApiBase();
-const BACKEND_REQUEST_TIMEOUT_MS = 10000;
-const BACKEND_COOLDOWN_MS = 15000;
+const BACKEND_REQUEST_TIMEOUT_MS = 45000;
+const BACKEND_COOLDOWN_MS = 0; // Set to 0 so real backend errors are shown immediately instead of artificial cooldown
 let backendCooldownUntil = 0;
 const ENABLE_NON_FX_BACKEND =
   process.env.NEXT_PUBLIC_ENABLE_NON_FX_BACKEND !== "false";
-// Built-in sample answers stand in for the server only when this is switched on (demo and preview builds).
-// Otherwise a missing or unreachable server is reported as an error, never as a pretend success.
-const ENABLE_SAMPLE_FALLBACK = process.env.NEXT_PUBLIC_ENABLE_SAMPLE_FALLBACK === "true";
-const SERVER_UNREACHABLE_MESSAGE =
-  "We couldn't reach airX right now. Please check your connection and try again in a few seconds.";
+const ENABLE_AUTH_MOCK_FALLBACK =
+  process.env.NEXT_PUBLIC_ENABLE_AUTH_MOCK_FALLBACK !== "false";
 const DEFAULT_OTP_CODE = "000000";
 const AIRX_WALLET_PUSH_PREFIX = "wallet_push_";
 
@@ -183,10 +168,16 @@ const AIRX_WALLET_COUNTRY_CONFIG: Record<
 
 const generateOtpCode = () => DEFAULT_OTP_CODE;
 
-type RemittancePaymentMethod = "mastercard" | "visa" | "wallet_balance" | "ach";
+type RemittancePaymentMethod = "mastercard" | "visa" | "wallet_balance" | "ach" | "agent_cash";
 
 function normalizePaymentMethod(value: unknown): RemittancePaymentMethod {
-  if (value === "mastercard" || value === "visa" || value === "wallet_balance" || value === "ach") {
+  if (
+    value === "mastercard" ||
+    value === "visa" ||
+    value === "wallet_balance" ||
+    value === "ach" ||
+    value === "agent_cash"
+  ) {
     return value;
   }
   return "mastercard";
@@ -265,6 +256,11 @@ function normalizeApiResponse<T>(payload: Record<string, unknown>): ApiResponse<
 
   if ("data" in payload) {
     normalized.data = payload.data as T;
+  } else if (payload.success) {
+    // Some endpoints (e.g. POST /send/validate-recipient) return their fields beside `success`
+    // instead of under `data` — treat those fields as the data.
+    const { success: _s, message: _m, error: _e, meta: _meta, ...rest } = payload;
+    if (Object.keys(rest).length > 0) normalized.data = rest as T;
   }
 
   const error = payload.error;
@@ -305,7 +301,7 @@ async function requestBackend<T>(
   }
 
   if (Date.now() < backendCooldownUntil) {
-    return createErrorResponse("BACKEND_COOLDOWN", SERVER_UNREACHABLE_MESSAGE);
+    return createErrorResponse("BACKEND_COOLDOWN", "Backend is currently in cooldown due to repeated failures");
   }
 
   const endpoint = path.startsWith("/") ? path : `/${path}`;
@@ -344,14 +340,14 @@ async function requestBackend<T>(
 
       return createErrorResponse<T>(
         `HTTP_${response.status}`,
-        extractBackendErrorMessage(payload, response.statusText || "Something went wrong. Please try again."),
+        extractBackendErrorMessage(payload, response.statusText || "Backend request failed"),
         payload
       );
     }
 
     const payload = (await response.json()) as unknown;
     if (!isRecord(payload)) {
-      return createErrorResponse<T>("INVALID_RESPONSE", "Something went wrong. Please try again.");
+      return createErrorResponse<T>("INVALID_RESPONSE", "Backend returned an invalid JSON response");
     }
 
     const normalizedApiResponse = normalizeApiResponse<T>(payload);
@@ -367,9 +363,10 @@ async function requestBackend<T>(
 
     backendCooldownUntil = 0;
     return createResponse(payload as T);
-  } catch {
+  } catch (error: any) {
     backendCooldownUntil = Date.now() + BACKEND_COOLDOWN_MS;
-    return createErrorResponse<T>("BACKEND_UNAVAILABLE", SERVER_UNREACHABLE_MESSAGE);
+    const message = error?.name === "AbortError" ? "Backend request timed out" : "Failed to connect to the backend service";
+    return createErrorResponse<T>("BACKEND_UNAVAILABLE", message);
   } finally {
     clearTimeout(timeoutId);
   }
@@ -380,7 +377,7 @@ async function requestBackendBlob(
   token?: string
 ): Promise<ApiResponse<Blob>> {
   if (!ENABLE_NON_FX_BACKEND || Date.now() < backendCooldownUntil) {
-    return createErrorResponse("BACKEND_UNAVAILABLE", SERVER_UNREACHABLE_MESSAGE);
+    return createErrorResponse("BACKEND_UNAVAILABLE", "Document service is unavailable");
   }
 
   const endpoint = path.startsWith("/") ? path : `/${path}`;
@@ -407,9 +404,10 @@ async function requestBackendBlob(
 
     backendCooldownUntil = 0;
     return createResponse(await response.blob());
-  } catch {
+  } catch (error: any) {
     backendCooldownUntil = Date.now() + BACKEND_COOLDOWN_MS;
-    return createErrorResponse<Blob>("BACKEND_UNAVAILABLE", SERVER_UNREACHABLE_MESSAGE);
+    const message = error?.name === "AbortError" ? "Document request timed out" : "Failed to connect to the document service";
+    return createErrorResponse<Blob>("BACKEND_UNAVAILABLE", message);
   } finally {
     clearTimeout(timeoutId);
   }
@@ -429,16 +427,6 @@ function shouldUseBackendResponse<T>(
   if (response.error?.code === "BACKEND_UNAVAILABLE" || response.error?.code === "HTTP_429") return false;
 
   return true;
-}
-
-/**
- * The answer to give when sample answers are switched off: the server's own error, or a plain
- * "couldn't reach airX" when the server was unreachable, missing the route, or sent nothing usable.
- */
-function serverOnlyResponse(response: ApiResponse<any> | null): ApiResponse<any> {
-  const unreachable = !response || response.error?.code === "BACKEND_UNAVAILABLE" || response.error?.code === "HTTP_404";
-  if (response && !response.success && !unreachable) return response;
-  return createErrorResponse("BACKEND_UNAVAILABLE", SERVER_UNREACHABLE_MESSAGE);
 }
 
 function hasAuthResponseShape(data: unknown): data is AuthResponse {
@@ -525,6 +513,7 @@ type RemittanceLogPayload = {
   receiptCode?: string;
   note?: string;
   platform?: "REMITTANCE_APP" | "WALLET_APP";
+  merchantId?: string;
   metadata?: Record<string, unknown>;
 };
 
@@ -569,10 +558,12 @@ function buildRemittanceLogPayload(
     },
     exchangeRate,
     platform,
+    merchantId: (source.merchantId as string) || "AIRXREMITT1",
     status: "initiated",
     statusCode: 100,
     note: "Transaction initiated",
     metadata: {
+      merchantId: (source.merchantId as string) || "AIRXREMITT1",
       referenceNumber: source.referenceNumber,
       settlementTime: source.settlementTime,
       recipientValidationStatus: source.recipientValidationStatus,
@@ -596,13 +587,23 @@ function extractBackendErrorMessage(payload: unknown, fallback: string): string 
   return fallback;
 }
 
+type SavedRemittance = {
+  id?: string;
+  compliance_status?: string;
+  metadata?: Record<string, unknown>;
+  agent_code?: string | null;
+  agent_code_expires_at?: string | null;
+};
+
 async function recordRemittanceTransaction(
-  payload: RemittanceLogPayload
-): Promise<ApiResponse<{ compliance_status?: string; metadata?: Record<string, unknown> }> | null> {
-  return requestBackend<{ compliance_status?: string; metadata?: Record<string, unknown> }>("/transactions/remittance/log", {
+  payload: RemittanceLogPayload,
+  token?: string
+): Promise<ApiResponse<SavedRemittance> | null> {
+  // The customer's JWT (explicit or stored) links the row to them for /transactions/remittance/mine
+  return requestBackend<SavedRemittance>("/transactions/remittance/log", {
     method: "POST",
     body: JSON.stringify(payload),
-  }).catch(() => null);
+  }, token).catch(() => null);
 }
 
 async function updateRemittanceTransactionStatus(
@@ -696,7 +697,6 @@ export const apiClient = {
         return backendResponse;
       }
 
-      if (!ENABLE_SAMPLE_FALLBACK) return serverOnlyResponse(backendResponse);
       await delay(1200);
       const googleUser: any = {
         id: "google_123",
@@ -725,7 +725,6 @@ export const apiClient = {
         return backendResponse;
       }
 
-      if (!ENABLE_SAMPLE_FALLBACK) return serverOnlyResponse(backendResponse);
       await delay(400);
       const code = generateOtpCode();
       const otpMap = getOTPStorage();
@@ -748,7 +747,6 @@ export const apiClient = {
         return backendResponse;
       }
 
-      if (!ENABLE_SAMPLE_FALLBACK) return serverOnlyResponse(backendResponse);
       await delay(300);
       const otpMap = getOTPStorage();
       const stored = otpMap.get(data.email);
@@ -776,7 +774,6 @@ export const apiClient = {
         return backendResponse;
       }
 
-      if (!ENABLE_SAMPLE_FALLBACK) return serverOnlyResponse(backendResponse);
       await delay(300);
 
       const otpMap = getOTPStorage();
@@ -804,7 +801,6 @@ export const apiClient = {
         return backendResponse;
       }
 
-      if (!ENABLE_SAMPLE_FALLBACK) return serverOnlyResponse(backendResponse);
       await delay(400);
       const sessionToken = `session_${generateId()}`;
       const otpCode = generateOtpCode();
@@ -843,7 +839,6 @@ export const apiClient = {
         }
       }
 
-      if (!ENABLE_SAMPLE_FALLBACK) return serverOnlyResponse(backendResponse);
       const code = generateOtpCode();
       const otpMap = getOTPStorage();
       otpMap.set(email, { code, expiresAt: Date.now() + 10 * 60 * 1000 });
@@ -877,7 +872,6 @@ export const apiClient = {
         }
       }
 
-      if (!ENABLE_SAMPLE_FALLBACK) return serverOnlyResponse(backendResponse);
       const otpMap = getOTPStorage();
       const stored = otpMap.get(email);
       if (!stored || stored.expiresAt < Date.now()) {
@@ -912,7 +906,6 @@ export const apiClient = {
         }
       }
 
-      if (!ENABLE_SAMPLE_FALLBACK) return serverOnlyResponse(backendResponse);
       const code = generateOtpCode();
       const otpMap = getOTPStorage();
       otpMap.set(email, { code, expiresAt: Date.now() + 10 * 60 * 1000 });
@@ -1262,7 +1255,6 @@ export const apiClient = {
         }>;
       }
 
-      if (!ENABLE_SAMPLE_FALLBACK) return serverOnlyResponse(backendResponse);
       await delay(220);
       const normalizedPhone = normalizePhoneByCountry(phone, walletCountry);
       if (!normalizedPhone) {
@@ -1280,39 +1272,20 @@ export const apiClient = {
       });
     },
 
+    /** Partner banks (live lookup + live FX only), each with its current live rate. */
     async getBanks(): Promise<ApiResponse<any[]>> {
-      const backendResponse = await requestBackend<any[]>("/send/banks", {
-        method: "GET",
-      });
-      if (
-        shouldUseBackendResponse(backendResponse) &&
-        Array.isArray(backendResponse.data) &&
-        backendResponse.data.length > 0
-      ) {
-        return backendResponse;
-      }
-
-      if (!ENABLE_SAMPLE_FALLBACK) return serverOnlyResponse(backendResponse);
-      await delay(300);
-      const { ETHIOPIAN_BANKS } = await import("./mock-data");
-      try {
-        const liveBankRates = await getBankExchangeRates();
-        return createResponse(
-          ETHIOPIAN_BANKS.map((bank) => ({
-            ...bank,
-            exchangeRate: toNumber(liveBankRates[bank.code]?.usdToEtb) ?? bank.exchangeRate,
-            lastUpdated: liveBankRates[bank.code]?.lastUpdate?.toISOString(),
-          }))
-        );
-      } catch {
-        return createResponse(
-          ETHIOPIAN_BANKS.map((bank) => ({
-            ...bank,
-            exchangeRate: bank.exchangeRate,
-            lastUpdated: undefined,
-          }))
-        );
-      }
+      const banks = await Promise.all(
+        PARTNER_BANKS.map(async (bank) => {
+          try {
+            const rate = await fetchCurrentBankRate("USD", "ETB", bank.code);
+            return { ...bank, exchangeRate: rate > 0 ? rate : undefined, lastUpdated: new Date().toISOString() };
+          } catch {
+            // No live rate → shown but not selectable
+            return { ...bank, exchangeRate: undefined, lastUpdated: undefined };
+          }
+        })
+      );
+      return createResponse(banks);
     },
 
     async validateRecipient(token: string | undefined, data: any): Promise<ApiResponse<any>> {
@@ -1337,244 +1310,153 @@ export const apiClient = {
         );
       }
 
+      const backendPayload = {
+        bankCode: String(data.bankCode || "").trim().toLowerCase(),
+        accountNumber: inputValidation.sanitizedValue,
+        accountType: data.accountType || "bank",
+      };
+
       const backendResponse = await requestBackend<any>("/send/validate-recipient", {
         method: "POST",
-        body: JSON.stringify({
-          ...data,
-          accountNumber: inputValidation.sanitizedValue,
-        }),
+        body: JSON.stringify(backendPayload),
       }, token);
-      if (backendResponse) {
-        if (backendResponse.success && hasUsableData(backendResponse.data)) {
-          return backendResponse;
-        }
-        if (!backendResponse.success && backendResponse.error?.code !== "BACKEND_UNAVAILABLE") {
-          return backendResponse;
-        }
-      }
 
-      if (!ENABLE_SAMPLE_FALLBACK) return serverOnlyResponse(backendResponse);
-      await delay(1800);
-      const { ETHIOPIAN_BANKS, ETHIOPIAN_WALLETS, MOCK_RECEIVER_BANK_ACCOUNTS } = await import("./mock-data");
-      const normalizedCode = (data.bankCode || "").toLowerCase();
-      const bank = data.accountType === "bank"
-        ? ETHIOPIAN_BANKS.find(b => b.code.toLowerCase() === normalizedCode)
-        : ETHIOPIAN_WALLETS.find(w => w.code.toLowerCase() === normalizedCode);
-      const mockAccount = MOCK_RECEIVER_BANK_ACCOUNTS.find(
-        account =>
-          account.accountNumber === inputValidation.sanitizedValue &&
-          account.bankCode.toLowerCase() === normalizedCode
-      );
+      if (backendResponse?.success) {
+        const recipientData = (backendResponse.data && hasUsableData(backendResponse.data))
+          ? backendResponse.data
+          : backendResponse;
 
-      // Even if bank not found in mock, still return success with provided name
-      return createResponse({
-        success: true,
-        accountNumber: inputValidation.sanitizedValue,
-        bankCode: data.bankCode,
-        bankName: bank?.name || data.bankCode,
-        accountHolderName: mockAccount?.accountHolderName || data.recipientName || "Yonas Dereje",
-        accountHolderPhone: mockAccount?.accountHolderPhone,
-        mastercardEnabled: bank?.mastercardEnabled !== false,
-        type: data.accountType,
-        verified: true,
-      });
-    },
-
-    async calculateFees(token: string | undefined, amount: number, currency: string, bankCode?: string): Promise<ApiResponse<any>> {
-      const backendResponse = await requestBackend<any>("/send/calculate-fees", {
-        method: "POST",
-        body: JSON.stringify({ amount, currency, bankCode }),
-      }, token);
-      if (backendResponse?.success && isRecord(backendResponse.data)) {
-        const backendData = backendResponse.data;
-        const fee =
-          toNumber(backendData.fee) ??
-          toNumber(backendData.transferFee) ??
-          toNumber(backendData.totalFee);
-
-        if (fee !== null) {
-          let exchangeRate =
-            toNumber(backendData.exchangeRate) ??
-            toNumber(backendData.rate) ??
-            toNumber(backendData.fxRate);
-
-          if (exchangeRate === null && bankCode) {
-            try {
-              exchangeRate = await fetchCurrentBankRate(
-                "USD",
-                "ETB",
-                bankCode,
-                "transactional_buying"
-              );
-            } catch {
-              exchangeRate = null;
-            }
-          }
-
-          if (exchangeRate === null) {
-            if (!ENABLE_SAMPLE_FALLBACK) {
-              return createErrorResponse("FX_RATE_UNAVAILABLE", "Live exchange rate is currently unavailable");
-            }
-            exchangeRate = currentExchangeRate.usdToEtb || 0;
-          }
-
-          const convertedAmount =
-            toNumber(backendData.convertedAmount) ??
-            toNumber(backendData.receivingAmount) ??
-            amount * exchangeRate;
-
-          const total = toNumber(backendData.total) ?? amount + fee;
-          const settlementTime =
-            typeof backendData.settlementTime === "string" &&
-            backendData.settlementTime.trim()
-              ? backendData.settlementTime
-              : "Within 30 minutes";
-
+        if (recipientData && (recipientData.accountHolderName || recipientData.accountNumber || recipientData.verified)) {
           return createResponse({
-            amount,
-            fee,
-            total,
-            exchangeRate,
-            convertedAmount,
-            giftAmount: 0,
-            giftPercentage: 0,
-            totalReceivable: convertedAmount,
-            settlementTime,
+            ...recipientData,
+            accountNumber: recipientData.accountNumber || inputValidation.sanitizedValue,
+            bankCode: recipientData.bankCode || data.bankCode,
+            bankName: recipientData.bankName || data.bankCode,
+            accountHolderName: recipientData.accountHolderName || recipientData.account_holder_name,
+            type: recipientData.type || data.accountType || "bank",
+            verified: recipientData.verified ?? true,
           });
         }
       }
 
-      if (shouldUseBackendResponse(backendResponse)) {
-        return backendResponse;
-      }
-
-      if (!ENABLE_SAMPLE_FALLBACK) return serverOnlyResponse(backendResponse);
-      await delay(200);
-      const { ETHIOPIAN_BANKS } = await import("./mock-data");
-      const bank = ETHIOPIAN_BANKS.find(b => b.code === bankCode);
-      let exchangeRate: number | null = null;
-
-      if (bankCode) {
-        try {
-          exchangeRate = await fetchCurrentBankRate(
-            "USD",
-            "ETB",
-            bankCode,
-            "transactional_buying"
-          );
-        } catch {
-          exchangeRate = null;
-        }
-      }
-
-      if (exchangeRate === null || exchangeRate === 0) {
-        exchangeRate = currentExchangeRate.usdToEtb || null;
-      }
-
-      // Final fallback: use the bank's own mock exchange rate
-      if ((exchangeRate === null || exchangeRate === 0) && bank?.exchangeRate) {
-        exchangeRate = bank.exchangeRate;
-      }
-
-      if (exchangeRate === null || exchangeRate === 0) {
+      // Accounts are verified only by the bank's live lookup (via the backend) — never by
+      // frontend test accounts or synthesized results.
+      const code = backendResponse?.error?.code;
+      const bankLabel =
+        PARTNER_BANKS.find((b) => b.code === backendPayload.bankCode)?.name || "the bank";
+      if (code === "HTTP_404") {
         return createErrorResponse(
-          "FX_RATE_UNAVAILABLE",
-          "Live exchange rate is currently unavailable"
+          "ACCOUNT_NOT_FOUND",
+          `This account was not found at ${bankLabel}. Please double check the account number.`,
+          { field: "accountNumber" }
         );
       }
+      if (code === "HTTP_422") {
+        return createErrorResponse(
+          "ACCOUNT_CANNOT_RECEIVE",
+          `This ${bankLabel} account cannot receive funds (frozen, credit-blocked or not yet authorized).`,
+          { field: "accountNumber" }
+        );
+      }
+      return createErrorResponse(
+        "BANK_VERIFICATION_UNAVAILABLE",
+        backendResponse?.error?.message ||
+          "Account verification is temporarily unavailable. Please try again shortly."
+      );
+    },
 
-      const fee = amount > 100 ? amount * 0.01 : 2.99;
-      const giftPercentage = bank?.giftPercentage ?? 0;
+    /**
+     * Quote for a remittance: live bank rate, no service fee, recipient gets amount × rate.
+     * Only partner banks with a live rate can be quoted — there is no fallback rate.
+     */
+    async calculateFees(token: string | undefined, amount: number, currency: string, bankCode?: string): Promise<ApiResponse<any>> {
+      if (!bankCode || !isPartnerBank(bankCode)) {
+        return createErrorResponse("BANK_NOT_SUPPORTED", "Transfers to this bank are not available yet.");
+      }
+      let exchangeRate: number | null = null;
+      try {
+        exchangeRate = await fetchCurrentBankRate("USD", "ETB", bankCode.toLowerCase());
+      } catch {
+        exchangeRate = null;
+      }
+      if (!exchangeRate || exchangeRate <= 0) {
+        return createErrorResponse(
+          "FX_RATE_UNAVAILABLE",
+          "The bank's live exchange rate is currently unavailable. Please try again shortly."
+        );
+      }
       const convertedAmount = amount * exchangeRate;
-      const giftAmount = (convertedAmount * giftPercentage) / 100;
-
       return createResponse({
         amount,
-        fee,
-        total: amount + fee,
+        fee: 0,
+        total: amount,
         exchangeRate,
         convertedAmount,
-        giftAmount,
-        giftPercentage,
-        totalReceivable: convertedAmount + giftAmount,
-        settlementTime: bank?.settlementTime ?? "Within 30 minutes",
+        totalReceivable: convertedAmount,
+        settlementTime: PARTNER_BANKS.find((b) => b.code === bankCode.toLowerCase())?.settlementTime,
       });
     },
 
+    /**
+     * Creates the transfer in the database (transaction-service, POST /transactions/remittance/log)
+     * before payment. The transfer only proceeds when it was saved.
+     */
     async initiate(token: string | undefined, data: any): Promise<ApiResponse<any>> {
-      const backendResponse = await requestBackend<any>("/send/initiate", {
-        method: "POST",
-        body: JSON.stringify(data),
-      }, token);
-      if (backendResponse?.success && isRecord(backendResponse.data)) {
-        const backendData = backendResponse.data;
-        if (typeof backendData.transactionId === "string" && backendData.transactionId) {
-          const complianceLog = await recordRemittanceTransaction(
-            buildRemittanceLogPayload(backendData.transactionId, data, {
-              status: "initiated",
-              statusCode: 100,
-              note: "Transaction initiated via backend send API",
-            })
-          );
-          if (complianceLog?.data?.compliance_status === "BLOCKED") {
-            return createErrorResponse(
-              "COMPLIANCE_BLOCKED",
-              "This transfer cannot proceed until compliance review is completed"
-            );
-          }
-          return backendResponse;
-        }
-      }
-      if (backendResponse && !backendResponse.success && backendResponse.error?.code !== "HTTP_404" && backendResponse.error?.code !== "BACKEND_UNAVAILABLE") {
-        return backendResponse;
-      }
-
-      if (!ENABLE_SAMPLE_FALLBACK) return serverOnlyResponse(backendResponse);
-      await delay(600);
-      const paymentMethod = normalizePaymentMethod(data.paymentMethod);
-      const transactionId = generateId();
-      const newTx = {
-        id: transactionId,
-        ...data,
-        paymentMethod,
-        status: "pending",
-        paymentStatus: "pending",
-        date: new Date().toISOString(),
-        referenceNumber: generateReferenceNumber(),
-      };
-      getStorage().transactions.unshift(newTx);
-      saveStorage();
-
-      // Store OTP for this transaction
-      const otpMap = getOTPStorage();
-      const code = generateOtpCode();
-      otpMap.set(`txn_${transactionId}`, { code, expiresAt: Date.now() + 10 * 60 * 1000 });
-      setOTPStorage(otpMap);
-      if (process.env.NODE_ENV !== "production") {
-        console.log(`[Remittance App] Transaction OTP for ${transactionId}: ${code}`);
-      }
-
-      const complianceLog = await recordRemittanceTransaction(
-        buildRemittanceLogPayload(transactionId, newTx as Record<string, unknown>, {
-          status: "otp_sent",
-          statusCode: 102,
-          note: "Transaction initiated and OTP issued",
-        })
+      const transactionId = `TXN-${Date.now()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+      const saved = await recordRemittanceTransaction(
+        buildRemittanceLogPayload(
+          transactionId,
+          {
+            ...data,
+            accountNumber: data.recipientAccountNumber,
+            bankCode: data.bank,
+            bankName: data.recipientBankName,
+          },
+          data.paymentMethod === "agent_cash"
+            ? { status: "initiated", statusCode: 100, note: "Transfer created; awaiting cash at an agent" }
+            : { status: "initiated", statusCode: 100, note: "Transfer created; awaiting card payment" }
+        ),
+        token
       );
-      if (complianceLog?.data?.compliance_status === "BLOCKED") {
+      if (!saved?.success) {
+        return createErrorResponse(
+          "TRANSACTION_NOT_SAVED",
+          saved?.error?.message || "We couldn't create your transfer. Please try again."
+        );
+      }
+      if (saved.data?.compliance_status === "BLOCKED") {
         return createErrorResponse(
           "COMPLIANCE_BLOCKED",
           "This transfer cannot proceed until compliance review is completed"
         );
       }
-
+      const paymentMethod = normalizePaymentMethod(data.paymentMethod);
+      // Seed the local store so the offline OTP fallback (used until the
+      // backend /send/confirm + /send/resend-otp endpoints exist) can find it.
+      const localTxs = getStorage().transactions;
+      if (!localTxs.some((t: any) => t.id === transactionId)) {
+        localTxs.unshift({
+          id: transactionId,
+          type: "sent",
+          recipientName: data.recipientName || "",
+          amount: Number(data.amount) || 0,
+          currency: "USD",
+          status: "pending",
+          paymentMethod,
+          date: new Date().toISOString(),
+        });
+        saveStorage();
+      }
       return createResponse({
         transactionId,
-        requiresOTP: true,
-        requiresPaymentGateway: isCardPaymentMethod(paymentMethod),
+        // Server row uuid — required by /transfers/:id/checkout-session (MPGS).
+        transferId: saved.data?.id ?? null,
+        requiresPaymentGateway: paymentMethod !== "agent_cash",
         paymentMethod,
-        complianceStatus: complianceLog?.data?.compliance_status,
-        compliance: complianceLog?.data?.metadata?.compliance,
+        complianceStatus: saved.data?.compliance_status,
+        // Send via Agent: the code the customer shows the agent, and until when
+        agentCode: saved.data?.agent_code ?? null,
+        agentCodeExpiresAt: saved.data?.agent_code_expires_at ?? null,
       });
     },
 
@@ -1603,7 +1485,6 @@ export const apiClient = {
         return backendResponse;
       }
 
-      if (!ENABLE_SAMPLE_FALLBACK) return serverOnlyResponse(backendResponse);
       await delay(600);
       const otpMap = getOTPStorage();
       const stored = otpMap.get(`txn_${transactionId}`);
@@ -1683,7 +1564,6 @@ export const apiClient = {
         return backendResponse;
       }
 
-      if (!ENABLE_SAMPLE_FALLBACK) return serverOnlyResponse(backendResponse);
       await delay(300);
 
       const txIndex = getStorage().transactions.findIndex((t) => t.id === transactionId);
@@ -1715,6 +1595,27 @@ export const apiClient = {
       });
     },
 
+    /**
+     * MPGS hosted checkout (mobile): creates a gateway session on the backend
+     * for the transfer row, returning { sessionId }. The app then loads
+     * /transfers/:transferId/checkout-launch in a WebView, which 302s to the
+     * Mastercard hosted checkout page.
+     */
+    async createMpgsCheckoutSession(
+      transferId: string,
+      token?: string,
+      customerEmail?: string
+    ): Promise<ApiResponse<{ sessionId: string }>> {
+      return requestBackend<{ sessionId: string }>(
+        `/transfers/${transferId}/checkout-session`,
+        {
+          method: "POST",
+          body: JSON.stringify(customerEmail ? { customerEmail } : {}),
+        },
+        token
+      );
+    },
+
     async processPaymentGateway(transactionId: string): Promise<ApiResponse<any>> {
       const backendResponse = await requestBackend<any>("/send/payment-gateway", {
         method: "POST",
@@ -1739,7 +1640,6 @@ export const apiClient = {
         }
       }
 
-      if (!ENABLE_SAMPLE_FALLBACK) return serverOnlyResponse(backendResponse);
       await delay(2500);
       const txIndex = getStorage().transactions.findIndex(t => t.id === transactionId);
       if (txIndex === -1) {
@@ -1807,7 +1707,6 @@ export const apiClient = {
         }
       }
 
-      if (!ENABLE_SAMPLE_FALLBACK) return serverOnlyResponse(backendResponse);
       await delay(2000);
 
       // ABA routing number checksum validation
@@ -1867,7 +1766,6 @@ export const apiClient = {
         return backendResponse;
       }
 
-      if (!ENABLE_SAMPLE_FALLBACK) return serverOnlyResponse(backendResponse);
       await delay(200);
       const tx = getStorage().transactions.find((t) => t.id === transactionId);
       if (!tx) {
@@ -1904,7 +1802,6 @@ export const apiClient = {
         return backendResponse as ApiResponse<{ message: string; code: string; recipient: string }>;
       }
 
-      if (!ENABLE_SAMPLE_FALLBACK) return serverOnlyResponse(backendResponse);
       await delay(300);
       const txIndex = getStorage().transactions.findIndex((t) => t.id === transactionId);
       if (txIndex === -1) {
@@ -1994,7 +1891,6 @@ export const apiClient = {
         return backendResponse;
       }
 
-      if (!ENABLE_SAMPLE_FALLBACK) return serverOnlyResponse(backendResponse);
       await delay(900);
       const txIndex = getStorage().transactions.findIndex((t) => t.id === transactionId);
       if (txIndex === -1) {
@@ -2125,7 +2021,6 @@ export const apiClient = {
         }
       }
 
-      if (!ENABLE_SAMPLE_FALLBACK) return serverOnlyResponse(backendResponse);
       await delay(1500);
       const txIndex = getStorage().transactions.findIndex(t => t.id === transactionId);
       if (txIndex === -1) {

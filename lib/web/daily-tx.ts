@@ -39,12 +39,26 @@ export interface PeriodUsage {
   remaining: number;
 }
 
+/** How the customer can reach the next level (null when they're at the top). */
+export interface NextLevelHint {
+  level: "basic" | "full" | "premium";
+  /** Things they can do themselves. Empty when it's the compliance team's call. */
+  steps: string[];
+  how: string;
+}
+
 export interface ServerLimits {
   kyc_level: string;
   daily: PeriodUsage;
   weekly: PeriodUsage;
   monthly: PeriodUsage;
   is_active: boolean;
+  next_level?: NextLevelHint | null;
+}
+
+/** A level switched off, or any limit of $0, means this customer can't send. */
+export function sendingBlocked(l: ServerLimits) {
+  return !l.is_active || l.daily.limit <= 0 || l.weekly.limit <= 0 || l.monthly.limit <= 0;
 }
 
 export interface ValidateResult {

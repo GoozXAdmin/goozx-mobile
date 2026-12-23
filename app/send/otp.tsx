@@ -22,10 +22,35 @@ export default function SendOtp() {
   const [busy, setBusy] = useState(false);
   const [resending, setResending] = useState(false);
   const [error, setError] = useState("");
-  const [cooldown, setCooldown] = useState(RESEND_SECONDS);
+  const [cooldown, setCooldown] = useState(0);
+  // Mock OTP path returns the generated code — show it so demo builds are usable.
+  const [hintCode, setHintCode] = useState("");
+
+  const sendCode = async (ch: OtpChannel) => {
+    if (!transactionId) return;
+    setResending(true);
+    setError("");
+    setCode("");
+    try {
+      const data = await resendTransactionOtp(transactionId, ch, session?.token);
+      setHintCode(data?.code || "");
+      setCooldown(RESEND_SECONDS);
+    } catch (e) {
+      setError(friendlyError(e instanceof Error ? e.message : ""));
+    } finally {
+      setResending(false);
+    }
+  };
 
   useEffect(() => {
     if (!transactionId) router.replace("/send");
+  }, [transactionId]);
+
+  // Send the first code on mount — without it the confirm call has nothing to verify.
+  useEffect(() => {
+    const id = setTimeout(() => void sendCode("sms"), 0);
+    return () => clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [transactionId]);
 
   useEffect(() => {
@@ -45,8 +70,11 @@ export default function SendOtp() {
     try {
       const res = await confirmTransactionOtp(transactionId, code, session?.token);
       success();
+      const method = res.paymentMethod || sessionStorage.getItem("remittance_payment_method");
+      const isCard = method === "mastercard" || method === "visa" || method === "card";
       if (res.paymentGatewayUrl || res.checkoutUrl || res.nextStep === "payment_gateway") {
-        router.push({ pathname: "/send/checkout", params: { transactionId } });
+        // Card funding runs through MPGS hosted checkout (WebView) — no PAN in-app.
+        router.push({ pathname: isCard ? "/send/mpgs-checkout" : "/send/checkout", params: { transactionId } });
       } else if (res.nextStep === "airx_wallet_checkout") {
         router.push({ pathname: "/send/checkout", params: { transactionId } });
       } else {
@@ -61,19 +89,9 @@ export default function SendOtp() {
     }
   };
 
-  const resend = async () => {
+  const resend = () => {
     if (cooldown > 0) return;
-    setResending(true);
-    setError("");
-    setCode("");
-    try {
-      await resendTransactionOtp(transactionId, channel, session?.token);
-      setCooldown(RESEND_SECONDS);
-    } catch (e) {
-      setError(friendlyError(e instanceof Error ? e.message : ""));
-    } finally {
-      setResending(false);
-    }
+    void sendCode(channel);
   };
 
   return (
@@ -110,6 +128,11 @@ export default function SendOtp() {
             {resending ? "…" : cooldown > 0 ? t("appResendIn", { s: cooldown }) : t("appResendCode")}
           </AText>
         </Pressable>
+        {hintCode ? (
+          <AText variant="caption" color={c.muted}>
+            {t("appOtpDemoCode", { code: hintCode })}
+          </AText>
+        ) : null}
       </View>
     </Screen>
   );

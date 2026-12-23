@@ -4,6 +4,7 @@
  * same API calls in the same order. Only the screens are new.
  */
 import { isPersonName } from "@/lib/validation";
+import { API_ORIGIN } from "./platform/setup";
 import { apiClient } from "./web/api-client";
 import { calcFee, type PaymentMethod } from "./web/payment-fees";
 import { DAILY_LIMIT_USD, getDailySpent, validateWithServer, recordWithServer, recordDailyTx } from "./web/daily-tx";
@@ -380,6 +381,8 @@ export async function initiateTransfer(
   });
   if (res.success && res.data) {
     ss.set("remittance_txn_id", res.data.transactionId);
+    // uuid of the transactions row — required by /transfers/:id/checkout-session.
+    if (res.data.transferId) ss.set("remittance_transfer_id", res.data.transferId);
     ss.set("remittance_payment_method", method);
     ss.set("remittance_send_purpose", purpose);
     if (d.amount >= 3000) ss.set("remittance_source_of_funds", sourceOfFunds);
@@ -416,6 +419,44 @@ export async function confirmTransactionOtp(transactionId: string, otp: string, 
   const res = await apiClient.sendMoney.confirm(token, transactionId, otp);
   if (!res.success || !res.data) throw new Error(res.error?.message || "Invalid or expired code");
   return res.data as ConfirmOtpResult;
+}
+
+/* ── Step 4c: MPGS hosted checkout (card funding) ─────────────────────────────
+ *
+ * Cards are charged through the backend's Mastercard hosted-checkout flow:
+ *   POST /transfers/:uuid/checkout-session -> { sessionId }
+ *   GET  /transfers/:uuid/checkout-launch  -> 302 to the MPGS payment page
+ * The payment page runs in a WebView and MPGS redirects back through
+ * /api/v1/payment/result (public) which verifies + captures server-side, then
+ * redirects to /transfer/success or /transfer/failed — the screen intercepts
+ * those navigations to finish the flow.
+ */
+export function mpgsTransferId(): string | null {
+  return ss.get("remittance_transfer_id");
+}
+
+export function mpgsCheckoutLaunchUrl(): string | null {
+  const id = mpgsTransferId();
+  if (!id || !API_ORIGIN) return null;
+  return `${API_ORIGIN}/api/v1/transfers/${id}/checkout-launch`;
+}
+
+/** True when a navigation URL is the backend's hosted-checkout result page. */
+export function mpgsResultFromUrl(url: string): "success" | "failed" | null {
+  if (!url) return null;
+  if (url.includes("/transfer/success")) return "success";
+  if (url.includes("/transfer/failed")) return "failed";
+  return null;
+}
+
+export async function createMpgsCheckoutSession(token?: string, customerEmail?: string) {
+  const id = mpgsTransferId();
+  if (!id) throw new Error("Transfer record missing — please restart the send flow.");
+  const res = await apiClient.sendMoney.createMpgsCheckoutSession(id, token, customerEmail);
+  if (!res.success || !res.data?.sessionId) {
+    throw new Error(res.error?.message || "Could not open secure card checkout.");
+  }
+  return res.data.sessionId;
 }
 
 /** Shows a plain message instead of the client's technical connection errors. */
@@ -607,6 +648,7 @@ export function completeTransfer(token?: string): Receipt | null {
     "remittance_send_bank_data",
     "remittance_selected_bank",
     "remittance_txn_id",
+    "remittance_transfer_id",
     "remittance_payment_method",
     "remittance_send_purpose",
     "remittance_sender_name",

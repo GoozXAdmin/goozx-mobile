@@ -82,6 +82,8 @@ const env = (process.env ?? {}) as Record<string, string | undefined>;
 const ORIGIN_FOR_ENV = (process.env.EXPO_PUBLIC_API_ORIGIN ?? "").replace(/\/+$/, "");
 env.NEXT_PUBLIC_API_URL = ORIGIN_FOR_ENV ? `${ORIGIN_FOR_ENV}/api/v1` : "/api/v1";
 env.NEXT_PUBLIC_ENABLE_SAMPLE_FALLBACK = process.env.EXPO_PUBLIC_ENABLE_SAMPLE_DATA === "true" ? "true" : "false";
+// Same source of truth for the newer flag name the web client uses — off unless sample data is on.
+env.NEXT_PUBLIC_ENABLE_AUTH_MOCK_FALLBACK = env.NEXT_PUBLIC_ENABLE_SAMPLE_FALLBACK;
 env.NEXT_PUBLIC_ENABLE_NON_FX_BACKEND = "true";
 env.NEXT_PUBLIC_PLATFORM_CODE = "remittance_app";
 

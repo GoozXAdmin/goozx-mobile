@@ -74,7 +74,7 @@ export const ETHIOPIAN_BANKS: EthiopianBank[] = [
     mastercardEnabled: true,
     logo: "/banks/cbe.png",
     settlementTime: "Within 10 minutes",
-    exchangeRate: 150.01,
+    exchangeRate: 161.26,
     giftPercentage: 12.00,
     type: "bank",
   },
@@ -86,7 +86,7 @@ export const ETHIOPIAN_BANKS: EthiopianBank[] = [
     mastercardEnabled: true,
     logo: "/banks/dashen.png",
     settlementTime: "Within 15 minutes",
-    exchangeRate: 149.95,
+    exchangeRate: 161.82,
     giftPercentage: 15.00,
     type: "bank",
   },
@@ -98,7 +98,7 @@ export const ETHIOPIAN_BANKS: EthiopianBank[] = [
     mastercardEnabled: true,
     logo: "/banks/awash.png",
     settlementTime: "Within 15 minutes",
-    exchangeRate: 108.09,
+    exchangeRate: 161.66,
     giftPercentage: 17.00,
     type: "bank",
   },
@@ -110,7 +110,7 @@ export const ETHIOPIAN_BANKS: EthiopianBank[] = [
     mastercardEnabled: true,
     logo: "/banks/berhan.svg",
     settlementTime: "Within 18 minutes",
-    exchangeRate: 57.0,
+    exchangeRate: 161.42,
     giftPercentage: 12.0,
     type: "bank",
   },
@@ -122,7 +122,7 @@ export const ETHIOPIAN_BANKS: EthiopianBank[] = [
     mastercardEnabled: true,
     logo: "/banks/boa.png",
     settlementTime: "Within 20 minutes",
-    exchangeRate: 56.95,
+    exchangeRate: 161.90,
     type: "bank",
   },
   {
@@ -133,7 +133,7 @@ export const ETHIOPIAN_BANKS: EthiopianBank[] = [
     mastercardEnabled: true,
     logo: "/banks/nib.png",
     settlementTime: "Within 20 minutes",
-    exchangeRate: 56.90,
+    exchangeRate: 161.42,
     type: "bank",
   },
   {
@@ -144,7 +144,7 @@ export const ETHIOPIAN_BANKS: EthiopianBank[] = [
     mastercardEnabled: false,
     logo: "/banks/wegagen.png",
     settlementTime: "Within 30 minutes",
-    exchangeRate: 56.80,
+    exchangeRate: 161.58,
     type: "bank",
   },
   {
@@ -155,7 +155,7 @@ export const ETHIOPIAN_BANKS: EthiopianBank[] = [
     mastercardEnabled: false,
     logo: "/banks/united.png",
     settlementTime: "Within 30 minutes",
-    exchangeRate: 56.75,
+    exchangeRate: 161.58,
     type: "bank",
   },
   {
@@ -166,7 +166,7 @@ export const ETHIOPIAN_BANKS: EthiopianBank[] = [
     mastercardEnabled: true,
     logo: "/banks/oromia.png",
     settlementTime: "Within 20 minutes",
-    exchangeRate: 56.85,
+    exchangeRate: 161.50,
     type: "bank",
   },
   {
@@ -177,7 +177,7 @@ export const ETHIOPIAN_BANKS: EthiopianBank[] = [
     mastercardEnabled: false,
     logo: "/banks/lion.png",
     settlementTime: "Within 30 minutes",
-    exchangeRate: 56.70,
+    exchangeRate: 161.50,
     type: "bank",
   },
   {
@@ -188,18 +188,10 @@ export const ETHIOPIAN_BANKS: EthiopianBank[] = [
     mastercardEnabled: true,
     logo: "/banks/zemen.png",
     settlementTime: "Within 15 minutes",
-    exchangeRate: 130.24,
+    exchangeRate: 161.75,
     giftPercentage: 10.00,
     type: "bank",
   },
-];
-
-export const ETHIOPIAN_WALLETS = [
-  { code: "telebirr", name: "TeleBirr", mastercardEnabled: true, type: "mobile_wallet" },
-  { code: "cbebirr", name: "CBE Birr", mastercardEnabled: true, type: "mobile_wallet" },
-  { code: "mpesa", name: "M-Pesa Ethiopia", mastercardEnabled: false, type: "mobile_wallet" },
-  { code: "amole", name: "Amole", mastercardEnabled: true, type: "mobile_wallet" },
-  { code: "hellocash", name: "HelloCash", mastercardEnabled: false, type: "mobile_wallet" },
 ];
 
 // ─── Account Lookup ───────────────────────────────────────────────────────────
@@ -214,99 +206,6 @@ export interface AccountLookupResult {
   verified: boolean;
   declineReason?: string; // present when success=false
 }
-
-export const MOCK_RECEIVER_BANK_ACCOUNTS = [
-  {
-    accountNumber: "1000123456",
-    bankCode: "cbe",
-    accountHolderName: "Abebe Bekele",
-    accountHolderPhone: "+251911234567",
-  },
-  {
-    accountNumber: "1000011111111",
-    bankCode: "cbe",
-    accountHolderName: "Abebe Bekele",
-    accountHolderPhone: "+251911111111",
-  },
-  {
-    accountNumber: "1000022222222",
-    bankCode: "cbe",
-    accountHolderName: "Tigist Alemu",
-    accountHolderPhone: "+251911222222",
-  },
-  {
-    accountNumber: "1000033333333",
-    bankCode: "cbe",
-    accountHolderName: "Dawit Tesfaye",
-    accountHolderPhone: "+251911333333",
-  },
-  {
-    accountNumber: "2000123456",
-    bankCode: "dashen",
-    accountHolderName: "Mekdes Alemu",
-    accountHolderPhone: "+251922345678",
-  },
-  {
-    accountNumber: "3000123456",
-    bankCode: "awash",
-    accountHolderName: "Dawit Tesfaye",
-    accountHolderPhone: "+251933456789",
-  },
-  {
-    accountNumber: "3000011111111",
-    bankCode: "awash",
-    accountHolderName: "Mekdes Alemu",
-    accountHolderPhone: "+251933111111",
-  },
-  {
-    accountNumber: "3000022222222",
-    bankCode: "awash",
-    accountHolderName: "Elias Tadesse",
-    accountHolderPhone: "+251933222222",
-  },
-  {
-    accountNumber: "3000033333333",
-    bankCode: "awash",
-    accountHolderName: "Rahel Assefa",
-    accountHolderPhone: "+251933333333",
-  },
-  {
-    accountNumber: "4000123456",
-    bankCode: "boa",
-    accountHolderName: "Sara Getachew",
-    accountHolderPhone: "+251944567890",
-  },
-  {
-    accountNumber: "2000011111111",
-    bankCode: "boa",
-    accountHolderName: "Sara Getachew",
-    accountHolderPhone: "+251922111111",
-  },
-  {
-    accountNumber: "2000022222222",
-    bankCode: "boa",
-    accountHolderName: "Yonas Dereje",
-    accountHolderPhone: "+251922222222",
-  },
-  {
-    accountNumber: "2000033333333",
-    bankCode: "boa",
-    accountHolderName: "Hana Kebede",
-    accountHolderPhone: "+251922333333",
-  },
-  {
-    accountNumber: "5000123456",
-    bankCode: "zemen",
-    accountHolderName: "Yonas Dereje",
-    accountHolderPhone: "+251955678901",
-  },
-  {
-    accountNumber: "9111234567",
-    bankCode: "telebirr",
-    accountHolderName: "Hana Kebede",
-    accountHolderPhone: "+251911123456",
-  },
-];
 
 // ─── Payment Gateway ──────────────────────────────────────────────────────────
 
