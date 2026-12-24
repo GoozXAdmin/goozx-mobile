@@ -1,10 +1,10 @@
 /**
  * Banks GoozX is integrated with for remittance payouts. A bank belongs here only when it has a
- * live account lookup (POST /send/validate-recipient) and a live FX rate (GET /fx-rates/current).
+ * live account lookup (POST /remittances/bank-account-lookup) and a live FX rate (GET /fx-rates/current).
  * Add a bank once both integrations are live.
  */
 export interface PartnerBank {
-  code: string; // as used by /send/validate-recipient and /fx-rates/current
+  code: string; // as used by /remittances/bank-account-lookup and /fx-rates/current
   name: string;
   shortName: string;
   swiftCode: string;

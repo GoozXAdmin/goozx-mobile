@@ -175,7 +175,7 @@ async function validateRecipientStrict(payload: {
   accountType: string;
 }): Promise<{ success: boolean; data?: any; error?: { message?: string } }> {
   try {
-    const r = await fetch("/api/v1/send/validate-recipient", {
+    const r = await fetch("/api/v1/remittances/bank-account-lookup", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),

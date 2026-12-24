@@ -257,7 +257,7 @@ function normalizeApiResponse<T>(payload: Record<string, unknown>): ApiResponse<
   if ("data" in payload) {
     normalized.data = payload.data as T;
   } else if (payload.success) {
-    // Some endpoints (e.g. POST /send/validate-recipient) return their fields beside `success`
+    // Some endpoints (e.g. POST /remittances/bank-account-lookup) return their fields beside `success`
     // instead of under `data` — treat those fields as the data.
     const { success: _s, message: _m, error: _e, meta: _meta, ...rest } = payload;
     if (Object.keys(rest).length > 0) normalized.data = rest as T;
@@ -599,8 +599,8 @@ async function recordRemittanceTransaction(
   payload: RemittanceLogPayload,
   token?: string
 ): Promise<ApiResponse<SavedRemittance> | null> {
-  // The customer's JWT (explicit or stored) links the row to them for /transactions/remittance/mine
-  return requestBackend<SavedRemittance>("/transactions/remittance/log", {
+  // The customer's JWT (explicit or stored) links the row to them for /remittances/mine
+  return requestBackend<SavedRemittance>("/remittances", {
     method: "POST",
     body: JSON.stringify(payload),
   }, token).catch(() => null);
@@ -617,7 +617,7 @@ async function updateRemittanceTransactionStatus(
     metadata?: Record<string, unknown>;
   }
 ): Promise<void> {
-  await requestBackend(`/transactions/remittance/${transactionId}/status`, {
+  await requestBackend(`/remittances/${transactionId}/status`, {
     method: "PATCH",
     body: JSON.stringify(payload),
   }).catch(() => null);
@@ -1316,7 +1316,7 @@ export const apiClient = {
         accountType: data.accountType || "bank",
       };
 
-      const backendResponse = await requestBackend<any>("/send/validate-recipient", {
+      const backendResponse = await requestBackend<any>("/remittances/bank-account-lookup", {
         method: "POST",
         body: JSON.stringify(backendPayload),
       }, token);
@@ -1398,7 +1398,7 @@ export const apiClient = {
     },
 
     /**
-     * Creates the transfer in the database (transaction-service, POST /transactions/remittance/log)
+     * Creates the transfer in the database (transaction-service, POST /remittances)
      * before payment. The transfer only proceeds when it was saved.
      */
     async initiate(token: string | undefined, data: any): Promise<ApiResponse<any>> {
@@ -1991,7 +1991,7 @@ export const apiClient = {
         note: "Transfer completed",
         platform: "REMITTANCE_APP",
       });
-      return requestBackend<any>("/transactions/remittance/log", {
+      return requestBackend<any>("/remittances", {
         method: "POST",
         body: JSON.stringify(payload),
       }, token).catch(() => createErrorResponse("FINALIZE_FAILED", "Could not finalize transaction record"));

@@ -277,7 +277,8 @@ function install() {
       save();
       return { message: "Password updated" };
     }
-    if (path.startsWith("/send/validate-recipient")) {
+    // New path first; the old one is kept so older code paths still get the demo answer.
+    if (path.startsWith("/remittances/bank-account-lookup") || path.startsWith("/send/validate-recipient")) {
       // Like the backend's test list: only known sample accounts exist; anything else is "not found".
       const num = String(body?.accountNumber ?? "").replace(/\D/g, "");
       const name = DEMO_RECIPIENTS[num];

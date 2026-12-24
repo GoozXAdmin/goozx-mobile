@@ -28,13 +28,13 @@ Items to resolve before the first store release, mostly on the backend side.
 
 ## Recipient account check
 
-- The backend's `/send/validate-recipient` looks up a test table (`mock_receiver_accounts`), not the banks. A real account name check with each bank, or through a switch such as EthSwitch, is needed before launch.
+- The backend's `/remittances/bank-account-lookup` (old name `/send/validate-recipient`) looks up a test table (`mock_receiver_accounts`), not the banks. A real account name check with each bank, or through a switch such as EthSwitch, is needed before launch.
 - The recipient screen says "We use real-time bank lookup", which is not true until that is in place.
 - The app only accepts an account when the server confirms it. If the server can't be reached, it shows "unable to verify" instead of accepting the number.
 
 ## Transaction history
 
-- Activity and Home load the account's transfers from `GET /transactions/remittance/mine` (the same request the website uses) and keep the last list on the phone. A transfer sent from this phone shows at once, before the server lists it.
+- Activity and Home load the account's transfers from `GET /remittances/mine` (the same request the website uses) and keep the last list on the phone. A transfer sent from this phone shows at once, before the server lists it.
 - If the server can't be reached, Activity shows the saved list with a message. Demo mode has no server history and shows the transfers made on this phone.
 - The server lists a transfer only when it was recorded with the customer's sign in. Transfers that were started but never paid are not recorded that way from the app.
 - Receipts, saved recipients, unfinished transfer details and the biometric setting are stored on the phone for one account. When a different account signs in, the previous account's data is removed.

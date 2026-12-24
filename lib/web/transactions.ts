@@ -62,13 +62,13 @@ const PAYMENT_METHOD_LABELS: Record<string, string> = {
 
 /**
  * The signed-in customer's remittances, newest first, from
- * GET /transactions/remittance/mine. Throws if the request fails.
+ * GET /remittances/mine. Throws if the request fails.
  */
 export async function fetchMyTransactions(): Promise<RemittanceTransaction[]> {
   const token = localStorage.getItem("auth_token");
   if (!token) return [];
 
-  const res = await fetch(`${resolveGatewayApiBaseUrl()}/transactions/remittance/mine`, {
+  const res = await fetch(`${resolveGatewayApiBaseUrl()}/remittances/mine`, {
     headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
     cache: "no-store",
   });

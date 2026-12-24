@@ -106,7 +106,7 @@ export function getTransactions(): Tx[] {
 }
 
 /**
- * Loads the account's history from the server (GET /transactions/remittance/mine) and saves it.
+ * Loads the account's history from the server (GET /remittances/mine) and saves it.
  * Returns the merged list, and failed: true when the server couldn't be reached (the saved list is
  * returned then). Demo mode has no server history, so it keeps the transfers saved on this phone.
  */
